@@ -1,6 +1,7 @@
 import { APIError } from "better-auth/api";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { betterAuth } from "better-auth";
+import { customSession } from "better-auth/plugins";
 
 import { getMongoClient } from "../db/client.js";
 import {
@@ -91,4 +92,25 @@ export const auth = betterAuth({
       },
     },
   },
+  plugins: [
+    // Official Better Auth plugin: adds the saved profile fields to every session
+    // response, so the frontend `useSession()` already has role, blood group and
+    // location without an extra API call.
+    customSession(async ({ user, session }) => {
+      const profile = await userProfiles().findOne({ userId: user.id });
+      return {
+        user: {
+          ...user,
+          role: profile?.role ?? "donor",
+          status: profile?.status ?? "active",
+          bloodGroup: profile?.bloodGroup ?? null,
+          district: profile?.district ?? null,
+          upazila: profile?.upazila ?? null,
+          phone: profile?.phone ?? null,
+          donorSearchConsent: profile?.donorSearchConsent ?? false,
+        },
+        session,
+      };
+    }),
+  ],
 });
