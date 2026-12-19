@@ -35,9 +35,12 @@ type Identity = {
   name: string;
   email: string;
   image: string | null;
+  role: UserRole;
+  status: AccountStatus;
+  phone: string | null;
 };
 
-// Builds the API response from the stored profile and the auth identity.
+// Builds the API response from the donor profile and the auth user fields.
 function toProfileResponse(
   profile: UserProfile,
   identity: Identity,
@@ -49,13 +52,13 @@ function toProfileResponse(
     email: identity.email,
     image: identity.image,
     avatarUrl: identity.image,
-    role: profile.role,
-    status: profile.status,
-    isBlocked: profile.status === "blocked",
+    role: identity.role,
+    status: identity.status,
+    isBlocked: identity.status === "blocked",
     bloodGroup: profile.bloodGroup,
     district: profile.district,
     upazila: profile.upazila,
-    phone: profile.phone,
+    phone: identity.phone,
     donorSearchConsent: profile.donorSearchConsent,
     // Derived from the donations history once that module exists.
     lastDonationDate: null,
@@ -70,9 +73,9 @@ export function getMyProfile(context: AuthContext): ProfileResponse {
   return toProfileResponse(context.profile, context);
 }
 
-// Updates the editable profile fields. Identity fields (name, image) and the
-// signup copies of bloodGroup/district/upazila go through Better Auth so both
-// records stay in sync; the rest is a targeted `$set` on the profile document.
+// Updates the editable profile fields. Identity, signup copies and phone go
+// through Better Auth so the session user stays in sync; donor-only fields are
+// written to the profile document.
 export async function updateMyProfile(
   context: AuthContext,
   input: UpdateProfileInput,
@@ -84,6 +87,7 @@ export async function updateMyProfile(
   if (input.bloodGroup !== undefined) authUpdate.bloodGroup = input.bloodGroup;
   if (input.district !== undefined) authUpdate.district = input.district;
   if (input.upazila !== undefined) authUpdate.upazila = input.upazila;
+  if (input.phone !== undefined) authUpdate.phone = input.phone;
 
   if (Object.keys(authUpdate).length > 0) {
     await auth.api.updateUser({ body: authUpdate, headers });
@@ -93,7 +97,6 @@ export async function updateMyProfile(
   if (input.bloodGroup !== undefined) profileUpdate.bloodGroup = input.bloodGroup;
   if (input.district !== undefined) profileUpdate.district = input.district;
   if (input.upazila !== undefined) profileUpdate.upazila = input.upazila;
-  if (input.phone !== undefined) profileUpdate.phone = input.phone;
   if (input.donorSearchConsent !== undefined) {
     profileUpdate.donorSearchConsent = input.donorSearchConsent;
   }
@@ -116,5 +119,8 @@ export async function updateMyProfile(
       input.avatarUrl !== undefined
         ? input.avatarUrl || null
         : context.image,
+    role: context.role,
+    status: context.status,
+    phone: input.phone !== undefined ? input.phone : context.phone,
   });
 }
