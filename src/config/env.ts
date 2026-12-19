@@ -6,11 +6,11 @@ import { z } from "zod";
 const blankToUndefined = <T extends z.ZodTypeAny>(schema: T) =>
   z.preprocess((value) => (value === "" ? undefined : value), schema);
 
-// Reads the database name from the connection string when it is not set separately,
-// so the same URI works in dev and production without a second key.
-function databaseNameFromUri(uri: string): string {
+// Reads the database name from the MongoDB URI path (`.../dbname?opts`).
+// Returns null when missing so startup fails clearly instead of using a fallback.
+function databaseNameFromUri(uri: string): string | null {
   const match = uri.match(/^mongodb(?:\+srv)?:\/\/[^/]+\/([^/?]+)/);
-  return match?.[1] ?? "pulseaid";
+  return match?.[1] ? decodeURIComponent(match[1]) : null;
 }
 
 const envSchema = z
@@ -28,7 +28,6 @@ const envSchema = z
     MONGODB_CONNECTION_STRING: z
       .string()
       .min(1, "MONGODB_CONNECTION_STRING is required"),
-    MONGODB_DB_NAME: blankToUndefined(z.string().optional()),
 
     BETTER_AUTH_SECRET: blankToUndefined(z.string().optional()),
     BETTER_AUTH_URL: blankToUndefined(
@@ -42,6 +41,14 @@ const envSchema = z
     LOG_LEVEL: blankToUndefined(z.string().default("info")),
   })
   .superRefine((value, ctx) => {
+    if (!databaseNameFromUri(value.MONGODB_CONNECTION_STRING)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["MONGODB_CONNECTION_STRING"],
+        message:
+          "Connection string must include a database name, e.g. mongodb+srv://user:pass@host/pulseaid",
+      });
+    }
     // Production must never fall back to Better Auth's throwaway development secret.
     if (value.NODE_ENV === "production" && !value.BETTER_AUTH_SECRET) {
       ctx.addIssue({
@@ -71,9 +78,8 @@ const parsed = loadEnv();
 
 export const env = {
   ...parsed,
-  MONGODB_DB_NAME:
-    parsed.MONGODB_DB_NAME ??
-    databaseNameFromUri(parsed.MONGODB_CONNECTION_STRING),
+  // Guaranteed by the schema check above.
+  MONGODB_DB_NAME: databaseNameFromUri(parsed.MONGODB_CONNECTION_STRING) as string,
 };
 
 // Extra origins (comma separated) are merged with the frontend origin for CORS
