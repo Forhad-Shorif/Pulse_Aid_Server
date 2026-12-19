@@ -7,7 +7,8 @@ const blankToUndefined = <T extends z.ZodTypeAny>(schema: T) =>
   z.preprocess((value) => (value === "" ? undefined : value), schema);
 
 // Reads the database name from the MongoDB URI path (`.../dbname?opts`).
-// Returns null when missing so startup fails clearly instead of using a fallback.
+// Missing means the driver's own default database is used, exactly like a plain
+// Better Auth MongoDB setup.
 function databaseNameFromUri(uri: string): string | null {
   const match = uri.match(/^mongodb(?:\+srv)?:\/\/[^/]+\/([^/?]+)/);
   return match?.[1] ? decodeURIComponent(match[1]) : null;
@@ -41,14 +42,6 @@ const envSchema = z
     LOG_LEVEL: blankToUndefined(z.string().default("info")),
   })
   .superRefine((value, ctx) => {
-    if (!databaseNameFromUri(value.MONGODB_CONNECTION_STRING)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["MONGODB_CONNECTION_STRING"],
-        message:
-          "Connection string must include a database name, e.g. mongodb+srv://user:pass@host/pulseaid",
-      });
-    }
     // Production must never fall back to Better Auth's throwaway development secret.
     if (value.NODE_ENV === "production" && !value.BETTER_AUTH_SECRET) {
       ctx.addIssue({
@@ -78,8 +71,8 @@ const parsed = loadEnv();
 
 export const env = {
   ...parsed,
-  // Guaranteed by the schema check above.
-  MONGODB_DB_NAME: databaseNameFromUri(parsed.MONGODB_CONNECTION_STRING) as string,
+  // Optional: when the URI has no database name the driver uses its default.
+  MONGODB_DB_NAME: databaseNameFromUri(parsed.MONGODB_CONNECTION_STRING) ?? undefined,
 };
 
 // Extra origins (comma separated) are merged with the frontend origin for CORS
