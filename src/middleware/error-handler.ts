@@ -42,6 +42,16 @@ export function errorHandler(
     return;
   }
 
+  // Body-parser rejects oversized uploads before the controller runs.
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { type?: string }).type === "entity.too.large"
+  ) {
+    sendFailure(res, 413, "FILE_TOO_LARGE", "Avatar image must be 2 MB or smaller.");
+    return;
+  }
+
   console.error(error);
   sendFailure(
     res,

@@ -30,6 +30,10 @@ const envSchema = z
       .string()
       .min(1, "MONGODB_CONNECTION_STRING is required"),
 
+    // Server-side ImageBB key (named NEXT_PUBLIC_ in the env template). It is
+    // only ever read on the server and never forwarded to the browser.
+    NEXT_PUBLIC_IMGBB_API_KEY: blankToUndefined(z.string().optional()),
+
     BETTER_AUTH_SECRET: blankToUndefined(z.string().optional()),
     BETTER_AUTH_URL: blankToUndefined(
       z.string().url().default("http://localhost:8000"),
