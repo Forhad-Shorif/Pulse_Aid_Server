@@ -1,25 +1,87 @@
 import "dotenv/config";
 import { z } from "zod";
 
-// Validates environment variables once at startup so bad config fails fast.
-const envSchema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  PORT: z.coerce.number().int().positive().default(5000),
-  CLIENT_ORIGIN: z.string().default(""),
-  MONGODB_URI: z.string().min(1, "MONGODB_URI is required"),
-  MONGODB_DB_NAME: z.string().min(1, "MONGODB_DB_NAME is required"),
-  LOG_LEVEL: z.string().default("info"),
-});
+// Values left blank in the env template (`KEY=`) must behave like "not set",
+// otherwise the defaults below would never apply.
+const blankToUndefined = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess((value) => (value === "" ? undefined : value), schema);
 
-// Parses process.env and throws a readable error if validation fails.
+// Reads the database name from the connection string when it is not set separately,
+// so the same URI works in dev and production without a second key.
+function databaseNameFromUri(uri: string): string {
+  const match = uri.match(/^mongodb(?:\+srv)?:\/\/[^/]+\/([^/?]+)/);
+  return match?.[1] ?? "pulseaid";
+}
+
+const envSchema = z
+  .object({
+    NODE_ENV: blankToUndefined(
+      z.enum(["development", "test", "production"]).default("development"),
+    ),
+    PORT: blankToUndefined(z.coerce.number().int().positive().default(8000)),
+
+    // Frontend origin used for CORS and Better Auth trusted origins.
+    NEXT_PUBLIC_APP_BASE_URL: blankToUndefined(
+      z.string().url().default("http://localhost:3000"),
+    ),
+
+    MONGODB_CONNECTION_STRING: z
+      .string()
+      .min(1, "MONGODB_CONNECTION_STRING is required"),
+    MONGODB_DB_NAME: blankToUndefined(z.string().optional()),
+
+    BETTER_AUTH_SECRET: blankToUndefined(z.string().optional()),
+    BETTER_AUTH_URL: blankToUndefined(
+      z.string().url().default("http://localhost:8000"),
+    ),
+    BETTER_AUTH_TRUSTED_ORIGINS: blankToUndefined(z.string().default("")),
+
+    JWT_ISSUER: blankToUndefined(z.string().optional()),
+    JWT_AUDIENCE: blankToUndefined(z.string().optional()),
+
+    LOG_LEVEL: blankToUndefined(z.string().default("info")),
+  })
+  .superRefine((value, ctx) => {
+    // Production must never fall back to Better Auth's throwaway development secret.
+    if (value.NODE_ENV === "production" && !value.BETTER_AUTH_SECRET) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["BETTER_AUTH_SECRET"],
+        message: "BETTER_AUTH_SECRET is required in production",
+      });
+    }
+  });
+
+// Parses process.env once and stops the process with readable messages when invalid.
 function loadEnv() {
   const result = envSchema.safeParse(process.env);
   if (!result.success) {
     console.error("Invalid environment configuration:");
-    console.error(result.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("\n"));
+    console.error(
+      result.error.issues
+        .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+        .join("\n"),
+    );
     process.exit(1);
   }
   return result.data;
 }
 
-export const env = loadEnv();
+const parsed = loadEnv();
+
+export const env = {
+  ...parsed,
+  MONGODB_DB_NAME:
+    parsed.MONGODB_DB_NAME ??
+    databaseNameFromUri(parsed.MONGODB_CONNECTION_STRING),
+};
+
+// Extra origins (comma separated) are merged with the frontend origin for CORS
+// and Better Auth's trusted-origin check, so both always stay in sync.
+export const trustedOrigins = [
+  ...new Set(
+    [env.NEXT_PUBLIC_APP_BASE_URL, ...env.BETTER_AUTH_TRUSTED_ORIGINS.split(",")]
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+  ),
+];
