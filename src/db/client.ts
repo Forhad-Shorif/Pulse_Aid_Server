@@ -1,39 +1,38 @@
 import { type Db, MongoClient } from "mongodb";
 import { env } from "../config/env.js";
 
-// Single shared MongoClient for the whole process so connections are pooled efficiently.
-const client = new MongoClient(env.MONGODB_URI);
+// One shared client and database handle for the whole process so connections
+// are pooled instead of re-created per request.
+const client = new MongoClient(env.MONGODB_CONNECTION_STRING);
+const database = client.db(env.MONGODB_DB_NAME);
 
-let db: Db | null = null;
+let connected = false;
 
-// Connects to MongoDB and caches the database handle; returns the client.
-export async function connectToMongoDB(): Promise<MongoClient> {
-  try {
-    await client.connect();
-    db = client.db(env.MONGODB_DB_NAME);
-    console.log("You successfully connected to MongoDB!");
-    return client;
-  } catch (err) {
-    console.dir(err);
-    throw err;
-  }
+// Opens the connection pool; called once during startup before serving traffic.
+export async function connectToMongoDB(): Promise<void> {
+  await client.connect();
+  connected = true;
+  console.log(`MongoDB connected: ${env.MONGODB_DB_NAME}`);
 }
 
-// Returns the active database, throwing if accessed before connecting.
+// Returns the database handle. It is safe to call before connecting because
+// the driver opens sockets lazily on the first operation.
 export function getDb(): Db {
-  if (!db) {
-    throw new Error("MongoDB is not connected. Call connectToMongoDB() first.");
-  }
-  return db;
+  return database;
 }
 
-// Reports whether the client currently has an active connection (used by readiness checks).
+// Exposes the client for the Better Auth MongoDB adapter (it needs the same pool).
+export function getMongoClient(): MongoClient {
+  return client;
+}
+
+// Reports whether the pool is actually connected (used by the readiness check).
 export function isMongoConnected(): boolean {
-  return db !== null;
+  return connected;
 }
 
 // Gracefully closes the shared client during server shutdown.
 export async function disconnectFromMongoDB(): Promise<void> {
   await client.close();
-  db = null;
+  connected = false;
 }

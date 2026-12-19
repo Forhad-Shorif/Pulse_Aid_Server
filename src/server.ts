@@ -1,18 +1,20 @@
-import { env } from "./config/env.js";
 import { createApp } from "./app.js";
+import { env } from "./config/env.js";
 import { connectToMongoDB, disconnectFromMongoDB } from "./db/client.js";
-
-const app = createApp();
+import { ensureIndexes } from "./db/indexes.js";
 
 // Connects dependencies first, then starts the HTTP listener.
 async function start() {
   await connectToMongoDB();
+  await ensureIndexes();
+
+  const app = createApp();
 
   const server = app.listen(env.PORT, () => {
     console.log(`PulseAid server running at http://localhost:${env.PORT}`);
   });
 
-  // Closes HTTP listener and DB connection cleanly on Ctrl+C or process stop signals.
+  // Closes the HTTP listener and DB connection cleanly on Ctrl+C or process stop signals.
   function shutdown(signal: string) {
     console.log(`Received ${signal}, shutting down...`);
     server.close(async () => {
@@ -25,7 +27,7 @@ async function start() {
   process.on("SIGTERM", () => shutdown("SIGTERM"));
 }
 
-start().catch((err) => {
-  console.error("Failed to start server:", err);
+start().catch((error) => {
+  console.error("Failed to start server:", error);
   process.exit(1);
 });

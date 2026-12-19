@@ -1,41 +1,50 @@
+import { toNodeHandler } from "better-auth/node";
 import cors from "cors";
-import express, { type NextFunction, type Request, type Response } from "express";
+import express from "express";
 import helmet from "helmet";
-import { env } from "./config/env.js";
+
+import { auth } from "./config/auth.js";
+import { trustedOrigins } from "./config/env.js";
 import { isMongoConnected } from "./db/client.js";
+import { sendSuccess } from "./lib/http/response.js";
+import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
+import { apiRouter } from "./routes/index.js";
+
+const authHandler = toNodeHandler(auth);
 
 // Creates the Express app; server.ts owns listening and shutdown so the app stays testable.
 export function createApp() {
   const app = express();
 
-  // Basic hardening headers and JSON body parsing for every request.
+  // Lets rate limiting and Better Auth read the real client IP behind a proxy.
+  app.set("trust proxy", 1);
+
+  // Basic hardening headers for every request.
   app.use(helmet());
+
+  // Allow only the configured frontend origins, with cookies for Better Auth sessions.
+  app.use(cors({ origin: trustedOrigins, credentials: true }));
+
+  // Better Auth owns `/api/auth/*` and reads its own raw body, so it mounts
+  // before express.json(). Matching on the original path keeps the full URL
+  // that Better Auth's router expects.
+  app.use((req, res, next) => {
+    const path = req.originalUrl.split("?")[0] ?? "";
+    if (path !== "/api/auth" && !path.startsWith("/api/auth/")) {
+      next();
+      return;
+    }
+    return authHandler(req, res);
+  });
+
   app.use(express.json({ limit: "1mb" }));
 
-  // Allow only configured frontend origins; fall back to all origins in local dev.
-  const allowedOrigins = env.CLIENT_ORIGIN
-    .split(",")
-    .map((origin) => origin.trim())
-    .filter(Boolean);
-
-  app.use(
-    cors({
-      origin: allowedOrigins.length > 0 ? allowedOrigins : true,
-      credentials: true,
-    }),
-  );
-
-  // Simple liveness endpoint with static sample data so the server can be verified quickly.
+  // Liveness endpoint for quick manual checks.
   app.get("/health/live", (_req, res) => {
-    res.json({
-      success: true,
-      message: "Server is running",
-      data: {
-        service: "pulse-aid-server",
-        status: "ok",
-        timestamp: new Date().toISOString(),
-      },
-      meta: null,
+    sendSuccess(res, {
+      service: "pulse-aid-server",
+      status: "ok",
+      timestamp: new Date().toISOString(),
     });
   });
 
@@ -50,24 +59,11 @@ export function createApp() {
     });
   });
 
-  // Unknown routes get a consistent JSON response instead of Express HTML.
-  app.use((req, res) => {
-    res.status(404).json({
-      success: false,
-      message: `Route not found: ${req.method} ${req.originalUrl}`,
-      error: { code: "NOT_FOUND" },
-    });
-  });
+  // Every business endpoint lives under `/api/v1`.
+  app.use("/api/v1", apiRouter);
 
-  // Central error handler keeps stack traces out of responses.
-  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-    console.error(err.message);
-    res.status(500).json({
-      success: false,
-      message: "Internal server error",
-      error: { code: "INTERNAL_SERVER_ERROR" },
-    });
-  });
+  app.use(notFoundHandler);
+  app.use(errorHandler);
 
   return app;
 }
