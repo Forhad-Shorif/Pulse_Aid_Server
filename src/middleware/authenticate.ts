@@ -2,12 +2,18 @@ import { fromNodeHeaders } from "better-auth/node";
 import type { NextFunction, Request, Response } from "express";
 
 import { auth } from "../config/auth.js";
-import { userProfiles, type UserRole } from "../db/collections.js";
+import {
+  isAccountStatus,
+  isUserRole,
+  userProfiles,
+  type UserRole,
+} from "../db/collections.js";
 import { AppError } from "../lib/errors/app-error.js";
 import type { AuthContext } from "../types/auth.js";
 
 // Verifies the Better Auth session cookie and loads the caller's profile.
-// Role and account status are always read from MongoDB, never from the client.
+// Role and account status come from the session's DB-backed user document,
+// never from client input.
 export async function authenticate(
   req: Request,
   _res: Response,
@@ -34,11 +40,21 @@ export async function authenticate(
       );
     }
 
+    const user = session.user as typeof session.user & {
+      role?: unknown;
+      status?: unknown;
+      phone?: unknown;
+    };
+
     req.auth = {
       userId: session.user.id,
       email: session.user.email,
       name: session.user.name,
       image: session.user.image ?? null,
+      // Unknown values fail closed: donor is the lowest role, blocked denies writes.
+      role: isUserRole(user.role) ? user.role : "donors",
+      status: isAccountStatus(user.status) ? user.status : "blocked",
+      phone: typeof user.phone === "string" && user.phone ? user.phone : null,
       profile,
     };
     next();
@@ -56,7 +72,7 @@ export function requireRole(...roles: UserRole[]) {
       next(new AppError(401, "UNAUTHORIZED", "Please log in again to continue."));
       return;
     }
-    if (context.profile.status === "blocked") {
+    if (context.status === "blocked") {
       next(
         new AppError(
           403,
@@ -66,7 +82,7 @@ export function requireRole(...roles: UserRole[]) {
       );
       return;
     }
-    if (roles.length > 0 && !roles.includes(context.profile.role)) {
+    if (roles.length > 0 && !roles.includes(context.role)) {
       next(
         new AppError(
           403,

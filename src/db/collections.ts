@@ -13,20 +13,34 @@ export const BLOOD_GROUPS = [
 ] as const;
 
 export type BloodGroup = (typeof BLOOD_GROUPS)[number];
-export type UserRole = "donor" | "volunteer" | "admin";
-export type AccountStatus = "active" | "blocked";
 
-// Application profile for every user. Better Auth owns identity (name/email/image),
-// this document owns role, status and donor-specific fields.
+export const USER_ROLES = ["donors", "volunteers", "admin"] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+
+export const ACCOUNT_STATUSES = ["active", "blocked"] as const;
+export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
+
+// Narrowing guards keep values read from the auth user document inside the
+// allowed sets instead of trusting arbitrary database strings.
+export function isUserRole(value: unknown): value is UserRole {
+  return typeof value === "string" && (USER_ROLES as readonly string[]).includes(value);
+}
+
+export function isAccountStatus(value: unknown): value is AccountStatus {
+  return (
+    typeof value === "string" &&
+    (ACCOUNT_STATUSES as readonly string[]).includes(value)
+  );
+}
+
+// Donor-specific application data. Identity, role, status and phone live on the
+// Better Auth user document (additionalFields); this collection holds the rest.
 export interface UserProfile {
   _id: ObjectId;
   userId: string;
-  role: UserRole;
-  status: AccountStatus;
   bloodGroup: BloodGroup;
   district: string;
   upazila: string;
-  phone: string | null;
   donorSearchConsent: boolean;
   createdAt: Date;
   updatedAt: Date;
