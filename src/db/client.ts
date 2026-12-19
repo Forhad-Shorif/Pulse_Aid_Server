@@ -12,7 +12,11 @@ let connected = false;
 export async function connectToMongoDB(): Promise<void> {
   await client.connect();
   connected = true;
-  console.log(`MongoDB connected: ${env.MONGODB_DB_NAME}`);
+  // Same behaviour as Better Auth's own adapter: use the URI's database when
+  // present, otherwise let the driver pick its default.
+  console.log(
+    `MongoDB connected: ${env.MONGODB_DB_NAME ?? "(driver default database)"}`,
+  );
 }
 
 // Returns the database handle. It is safe to call before connecting because
