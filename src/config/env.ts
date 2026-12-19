@@ -71,8 +71,9 @@ const parsed = loadEnv();
 
 export const env = {
   ...parsed,
-  // Optional: when the URI has no database name the driver uses its default.
-  MONGODB_DB_NAME: databaseNameFromUri(parsed.MONGODB_CONNECTION_STRING) ?? undefined,
+  // URI database name wins; otherwise the fixed application database is used so
+  // Better Auth creates its collections inside it on first write.
+  MONGODB_DB_NAME: databaseNameFromUri(parsed.MONGODB_CONNECTION_STRING) ?? "Pulse_Aid",
 };
 
 // Extra origins (comma separated) are merged with the frontend origin for CORS
