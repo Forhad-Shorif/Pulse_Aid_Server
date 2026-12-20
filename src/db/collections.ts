@@ -116,3 +116,30 @@ export function donationRequests() {
 export function donations() {
   return getDb().collection<Donation>("Donations");
 }
+
+export const AVAILABILITY_STATUSES = ["active", "paused"] as const;
+export type AvailabilityStatus = (typeof AVAILABILITY_STATUSES)[number];
+
+// A donor's voluntary readiness post. Contact details are only public when
+// the donor opted in, the post is active, and the donor account is active.
+export interface DonorAvailability {
+  _id: ObjectId;
+  donorUserId: string;
+  bloodGroup: BloodGroup;
+  availableText: string;
+  district: string;
+  upazila: string;
+  area: string | null;
+  contactPhone: string | null;
+  contactEmail: string | null;
+  note: string | null;
+  status: AvailabilityStatus;
+  consentToShowContact: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// Availability posts live in the `Donor_Availability` collection.
+export function donorAvailability() {
+  return getDb().collection<DonorAvailability>("Donor_Availability");
+}
