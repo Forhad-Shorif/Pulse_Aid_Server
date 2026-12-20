@@ -1,9 +1,14 @@
 import { Router } from "express";
 
 import { sendSuccess } from "../lib/http/response.js";
+import { analyticsRoutes } from "../modules/analytics/analytics.routes.js";
+import { announcementRoutes } from "../modules/announcements/announcements.routes.js";
 import { availabilityRoutes } from "../modules/availability/availability.routes.js";
+import { bloodCampRoutes } from "../modules/blood-camps/blood-camps.routes.js";
 import { donationRoutes } from "../modules/donations/donation.routes.js";
 import { donorRoutes } from "../modules/donors/donor.routes.js";
+import { messageRoutes } from "../modules/messages/messages.routes.js";
+import { reportRoutes } from "../modules/reports/reports.routes.js";
 import { requestRoutes } from "../modules/requests/request.routes.js";
 import { userRoutes } from "../modules/users/user.routes.js";
 import { uploadRoutes } from "../modules/uploads/upload.routes.js";
@@ -25,3 +30,8 @@ apiRouter.use("/requests", requestRoutes);
 apiRouter.use("/donations", donationRoutes);
 apiRouter.use("/donors", donorRoutes);
 apiRouter.use("/availability", availabilityRoutes);
+apiRouter.use("/analytics", analyticsRoutes);
+apiRouter.use("/blood-camps", bloodCampRoutes);
+apiRouter.use("/announcements", announcementRoutes);
+apiRouter.use("/messages", messageRoutes);
+apiRouter.use("/reports", reportRoutes);
