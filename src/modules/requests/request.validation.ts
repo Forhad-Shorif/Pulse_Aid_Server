@@ -42,6 +42,12 @@ export const updateRequestSchema = createRequestSchema
     message: "Provide at least one field to update.",
   });
 
+// Volunteer status workflow: stored states are pending/inprogress/done/canceled;
+// dashboards send `in_progress`, which normalizes to the stored `inprogress`.
+export const updateRequestStatusSchema = z.object({
+  status: z.enum(["done", "canceled", "in_progress", "inprogress"]),
+});
+
 // Accepts both `in_progress` (dashboard tab value) and `inprogress` (stored).
 const statusFilter = z.preprocess(
   (value) => {
@@ -89,4 +95,7 @@ export const requestIdSchema = z
 
 export type CreateRequestInput = z.infer<typeof createRequestSchema>;
 export type UpdateRequestInput = z.infer<typeof updateRequestSchema>;
+export type UpdateRequestStatusInput = z.infer<
+  typeof updateRequestStatusSchema
+>;
 export type ListRequestsQuery = z.infer<typeof listRequestsQuerySchema>;

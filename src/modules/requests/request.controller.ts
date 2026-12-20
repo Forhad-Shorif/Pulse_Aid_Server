@@ -8,21 +8,34 @@ import {
   getRequestDetail,
   listRequests,
   updateRequest,
+  updateRequestStatus,
 } from "./request.service.js";
 import {
   createRequestSchema,
   listRequestsQuerySchema,
   requestIdSchema,
   updateRequestSchema,
+  updateRequestStatusSchema,
 } from "./request.validation.js";
 
-// GET /api/v1/requests — public pending directory, safe fields only.
+// GET /api/v1/requests — staff receive the full filtered queue; guests get the
+// public pending directory with safe fields only.
 export async function listPublicRequestsController(
   req: Request,
   res: Response,
 ): Promise<void> {
   const query = listRequestsQuerySchema.parse(req.query);
-  const { items, meta } = await listRequests(query, { viewer: null });
+  const context = req.auth;
+  const staff =
+    context &&
+    context.status === "active" &&
+    (context.role === "volunteers" || context.role === "admin")
+      ? context
+      : null;
+  const { items, meta } = await listRequests(query, {
+    viewer: staff,
+    staff: Boolean(staff),
+  });
   sendSuccess(res, items, { message: "Donation requests loaded", meta });
 }
 
@@ -72,6 +85,17 @@ export async function updateRequestController(
   const input = updateRequestSchema.parse(req.body);
   const updated = await updateRequest(getAuth(req), requestId, input);
   sendSuccess(res, updated, { message: "Donation request updated" });
+}
+
+// PATCH /api/v1/requests/:id/status — volunteer-only allowed transition.
+export async function updateRequestStatusController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const requestId = requestIdSchema.parse(req.params.id);
+  const input = updateRequestStatusSchema.parse(req.body);
+  const updated = await updateRequestStatus(getAuth(req), requestId, input);
+  sendSuccess(res, updated, { message: "Donation request status updated" });
 }
 
 // DELETE /api/v1/requests/:id — soft-cancels the owner's pending request.

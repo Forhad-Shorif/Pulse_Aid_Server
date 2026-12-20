@@ -143,3 +143,172 @@ export interface DonorAvailability {
 export function donorAvailability() {
   return getDb().collection<DonorAvailability>("Donor_Availability");
 }
+
+export const CAMP_STATUSES = [
+  "draft",
+  "published",
+  "completed",
+  "canceled",
+] as const;
+export type CampStatus = (typeof CAMP_STATUSES)[number];
+
+// A volunteer-announced blood donation camp. `priorityGroups` is either every
+// blood group or an explicit list; the public feed only shows published camps.
+export interface BloodCamp {
+  _id: ObjectId;
+  createdByUserId: string;
+  title: string;
+  district: string;
+  upazila: string;
+  venue: string;
+  priorityGroups: BloodGroup[] | "all";
+  eventDate: Date;
+  startTime: string;
+  endTime: string;
+  instructions: string | null;
+  status: CampStatus;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// Camps live in the Compass `Blood_Camps` collection.
+export function bloodCamps() {
+  return getDb().collection<BloodCamp>("Blood_Camps");
+}
+
+export const ANNOUNCEMENT_CATEGORIES = [
+  "emergency_alert",
+  "safety_guideline",
+  "hospital_notice",
+  "general_update",
+] as const;
+export type AnnouncementCategory = (typeof ANNOUNCEMENT_CATEGORIES)[number];
+
+export const ANNOUNCEMENT_PRIORITIES = ["high", "normal"] as const;
+export type AnnouncementPriority = (typeof ANNOUNCEMENT_PRIORITIES)[number];
+
+export const ANNOUNCEMENT_AUDIENCES = ["all", "donor", "volunteer"] as const;
+export type AnnouncementAudience = (typeof ANNOUNCEMENT_AUDIENCES)[number];
+
+export const ANNOUNCEMENT_STATUSES = [
+  "draft",
+  "published",
+  "archived",
+] as const;
+export type AnnouncementStatus = (typeof ANNOUNCEMENT_STATUSES)[number];
+
+// Important notice published by a volunteer. Donors only see active,
+// published notices matching their audience.
+export interface Announcement {
+  _id: ObjectId;
+  createdByUserId: string;
+  title: string;
+  category: AnnouncementCategory;
+  priority: AnnouncementPriority;
+  body: string;
+  audience: AnnouncementAudience;
+  status: AnnouncementStatus;
+  publishAt: Date;
+  expiresAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// Notices live in the `Announcements` collection.
+export function announcements() {
+  return getDb().collection<Announcement>("Announcements");
+}
+
+export const THREAD_CATEGORIES = [
+  "general_help",
+  "volunteer_request",
+  "camp",
+  "report_escalation",
+  "verification_request",
+  "admin_support",
+] as const;
+export type ThreadCategory = (typeof THREAD_CATEGORIES)[number];
+
+export const THREAD_STATUSES = ["open", "closed"] as const;
+export type ThreadStatus = (typeof THREAD_STATUSES)[number];
+
+// Message conversation thread visible only to its participants. Target
+// volunteers/admins are added to `participantIds` when the thread is created.
+export interface MessageThread {
+  _id: ObjectId;
+  participantIds: string[];
+  subject: string;
+  category: ThreadCategory;
+  relatedResource: { type: string; id: ObjectId } | null;
+  status: ThreadStatus;
+  lastMessageAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// Individual message inside a thread. `readBy` tracks per-user read state.
+export interface Message {
+  _id: ObjectId;
+  threadId: ObjectId;
+  senderUserId: string;
+  body: string;
+  readBy: { userId: string; readAt: Date }[];
+  createdAt: Date;
+}
+
+// Threads live in `Message_Threads`; messages live in the Compass `Message`.
+export function messageThreads() {
+  return getDb().collection<MessageThread>("Message_Threads");
+}
+
+export function messages() {
+  return getDb().collection<Message>("Message");
+}
+
+export const REPORT_TARGET_TYPES = [
+  "user",
+  "donationRequest",
+  "bloodCamp",
+  "announcement",
+  "message",
+] as const;
+export type ReportTargetType = (typeof REPORT_TARGET_TYPES)[number];
+
+export const REPORT_CATEGORIES = [
+  "misleading_information",
+  "abuse",
+  "safety",
+  "spam",
+  "other",
+] as const;
+export type ReportCategory = (typeof REPORT_CATEGORIES)[number];
+
+export const REPORT_STATUSES = [
+  "submitted",
+  "under_review",
+  "escalated",
+  "resolved",
+  "dismissed",
+] as const;
+export type ReportStatus = (typeof REPORT_STATUSES)[number];
+
+// A community report routed to the volunteer review queue. Volunteers can
+// verify/escalate or dismiss; Admin owns final resolution later.
+export interface Report {
+  _id: ObjectId;
+  reporterUserId: string;
+  targetType: ReportTargetType;
+  targetId: string;
+  category: ReportCategory;
+  details: string;
+  status: ReportStatus;
+  assignedVolunteerId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  resolvedAt: Date | null;
+}
+
+// Reports live in the Compass `Reports` collection.
+export function reports() {
+  return getDb().collection<Report>("Reports");
+}

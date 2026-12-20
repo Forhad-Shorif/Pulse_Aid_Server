@@ -3,6 +3,7 @@ import { ObjectId, type Filter, type Sort } from "mongodb";
 import { getDb } from "../../db/client.js";
 import {
   donationRequests,
+  donations,
   type BloodGroup,
   type DonationRequest,
   type RequestStatus,
@@ -14,6 +15,7 @@ import type {
   CreateRequestInput,
   ListRequestsQuery,
   UpdateRequestInput,
+  UpdateRequestStatusInput,
 } from "./request.validation.js";
 
 const DHAKA_TZ = "Asia/Dhaka";
@@ -183,12 +185,15 @@ export async function createRequest(
 // The owner list may filter by any status; the public list is always pending.
 export async function listRequests(
   query: ListRequestsQuery,
-  options: { viewer: AuthContext | null; ownerUserId?: string },
+  options: { viewer: AuthContext | null; ownerUserId?: string; staff?: boolean },
 ): Promise<{ items: RequestResponse[]; meta: ApiMeta }> {
   const filter: Record<string, unknown> = { deletedAt: null };
 
   if (options.ownerUserId) {
     filter.requesterUserId = options.ownerUserId;
+    if (query.status) filter.status = query.status;
+  } else if (options.staff) {
+    // Volunteers and admins operate the full queue and may filter any status.
     if (query.status) filter.status = query.status;
   } else {
     filter.status = "pending";
@@ -207,7 +212,7 @@ export async function listRequests(
   }
 
   const sort = (
-    options.ownerUserId
+    options.ownerUserId || options.staff
       ? { createdAt: -1, _id: -1 }
       : { donationDate: 1, _id: 1 }
   ) as Sort;
@@ -325,6 +330,96 @@ export async function updateRequest(
     );
   }
 
+  return toRequestResponse(updated, context);
+}
+
+// Volunteer status workflow: only an in-progress request can move to done or
+// canceled. The conditional update plus commitment update run together so the
+// request state and donor history never drift apart.
+export async function updateRequestStatus(
+  context: AuthContext,
+  requestId: string,
+  input: UpdateRequestStatusInput,
+): Promise<RequestResponse> {
+  const targetStatus: RequestStatus =
+    input.status === "in_progress" ? "inprogress" : input.status;
+  if (targetStatus !== "done" && targetStatus !== "canceled") {
+    throw new AppError(
+      400,
+      "INVALID_STATUS_TRANSITION",
+      "Volunteers can only complete or cancel an in-progress request.",
+    );
+  }
+
+  const requestObjectId = new ObjectId(requestId);
+  const session = getDb().client.startSession();
+  let updated: DonationRequest | null = null;
+
+  try {
+    await session.withTransaction(async () => {
+      const existing = await donationRequests().findOne(
+        { _id: requestObjectId, deletedAt: null },
+        { session },
+      );
+      if (!existing) {
+        throw new AppError(
+          404,
+          "REQUEST_NOT_FOUND",
+          "This donation request is no longer available.",
+        );
+      }
+      if (existing.status !== "inprogress") {
+        throw new AppError(
+          409,
+          "INVALID_STATUS_TRANSITION",
+          "Only an in-progress request can be completed or canceled.",
+        );
+      }
+
+      const now = new Date();
+      updated = await donationRequests().findOneAndUpdate(
+        {
+          _id: requestObjectId,
+          status: "inprogress",
+          deletedAt: null,
+        },
+        { $set: { status: targetStatus, updatedAt: now } },
+        { returnDocument: "after", session },
+      );
+      if (!updated) {
+        throw new AppError(
+          409,
+          "REQUEST_STATUS_CHANGED",
+          "This request changed. Reload and try again.",
+        );
+      }
+
+      // Keep the donor's commitment history aligned with the final request state.
+      await donations().updateOne(
+        { requestId: requestObjectId, status: "inprogress" },
+        {
+          $set: {
+            status: targetStatus,
+            ...(targetStatus === "done"
+              ? { completedAt: now, canceledAt: null }
+              : { canceledAt: now, completedAt: null }),
+            updatedAt: now,
+          },
+        },
+        { session },
+      );
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  if (!updated) {
+    throw new AppError(
+      409,
+      "REQUEST_STATUS_CHANGED",
+      "This request changed. Reload and try again.",
+    );
+  }
   return toRequestResponse(updated, context);
 }
 
