@@ -24,6 +24,7 @@ export async function ensureIndexes(): Promise<void> {
         bloodGroup: 1,
         district: 1,
         upazila: 1,
+        createdAt: -1,
       },
       name: "donor_search",
     },

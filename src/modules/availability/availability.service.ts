@@ -2,12 +2,12 @@ import { ObjectId, type Filter, type Sort } from "mongodb";
 
 import { getDb } from "../../db/client.js";
 import {
-  BLOOD_GROUPS,
   donorAvailability,
   type AvailabilityStatus,
   type BloodGroup,
   type DonorAvailability,
 } from "../../db/collections.js";
+import { COMPATIBLE_DONOR_GROUPS } from "../../lib/blood-compatibility.js";
 import { AppError } from "../../lib/errors/app-error.js";
 import type { ApiMeta } from "../../lib/http/response.js";
 import type { AuthContext } from "../../types/auth.js";
@@ -51,19 +51,6 @@ export type PublicAvailabilityResponse = {
   status: "active";
   createdAt: string;
   updatedAt: string;
-};
-
-// Which donor groups can give red cells to each patient group. Kept on the
-// server so the compatible-donor toggle can't be overridden by client input.
-const COMPATIBLE_DONOR_GROUPS: Record<BloodGroup, BloodGroup[]> = {
-  "O+": ["O+", "O-"],
-  "O-": ["O-"],
-  "A+": ["O+", "O-", "A+", "A-"],
-  "A-": ["O-", "A-"],
-  "B+": ["O+", "O-", "B+", "B-"],
-  "B-": ["O-", "B-"],
-  "AB+": [...BLOOD_GROUPS],
-  "AB-": ["O-", "A-", "B-", "AB-"],
 };
 
 // Shared 404 so missing posts and other donors' posts answer identically.
