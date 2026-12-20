@@ -1,0 +1,85 @@
+import type { Request, Response } from "express";
+
+import { sendSuccess } from "../../lib/http/response.js";
+import { getAuth } from "../../middleware/authenticate.js";
+import {
+  createRequest,
+  deleteRequest,
+  getRequestDetail,
+  listRequests,
+  updateRequest,
+} from "./request.service.js";
+import {
+  createRequestSchema,
+  listRequestsQuerySchema,
+  requestIdSchema,
+  updateRequestSchema,
+} from "./request.validation.js";
+
+// GET /api/v1/requests — public pending directory, safe fields only.
+export async function listPublicRequestsController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const query = listRequestsQuerySchema.parse(req.query);
+  const { items, meta } = await listRequests(query, { viewer: null });
+  sendSuccess(res, items, { message: "Donation requests loaded", meta });
+}
+
+// GET /api/v1/requests/mine — the signed-in donor's own requests.
+export async function listMyRequestsController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const query = listRequestsQuerySchema.parse(req.query);
+  const context = getAuth(req);
+  const { items, meta } = await listRequests(query, {
+    viewer: context,
+    ownerUserId: context.userId,
+  });
+  sendSuccess(res, items, { message: "Your donation requests loaded", meta });
+}
+
+// GET /api/v1/requests/:id — private fields appear only for signed-in viewers.
+export async function getRequestController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const requestId = requestIdSchema.parse(req.params.id);
+  const detail = await getRequestDetail(requestId, req.auth ?? null);
+  sendSuccess(res, detail, { message: "Donation request loaded" });
+}
+
+// POST /api/v1/requests — creates a pending request for the active donor.
+export async function createRequestController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const input = createRequestSchema.parse(req.body);
+  const created = await createRequest(getAuth(req), input);
+  sendSuccess(res, created, {
+    status: 201,
+    message: "Donation request created",
+  });
+}
+
+// PATCH /api/v1/requests/:id — owner-only edit of an allowed pending request.
+export async function updateRequestController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const requestId = requestIdSchema.parse(req.params.id);
+  const input = updateRequestSchema.parse(req.body);
+  const updated = await updateRequest(getAuth(req), requestId, input);
+  sendSuccess(res, updated, { message: "Donation request updated" });
+}
+
+// DELETE /api/v1/requests/:id — soft-cancels the owner's pending request.
+export async function deleteRequestController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const requestId = requestIdSchema.parse(req.params.id);
+  const result = await deleteRequest(getAuth(req), requestId);
+  sendSuccess(res, result, { message: "Donation request canceled" });
+}

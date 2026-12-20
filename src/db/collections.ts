@@ -46,9 +46,49 @@ export interface UserProfile {
   updatedAt: Date;
 }
 
+// Lifecycle of a blood request. `inprogress` is stored as one word; API
+// responses expose `in_progress` so the dashboard tabs stay readable.
+export const REQUEST_STATUSES = [
+  "pending",
+  "inprogress",
+  "done",
+  "canceled",
+] as const;
+export type RequestStatus = (typeof REQUEST_STATUSES)[number];
+
+// A donor's blood request. Requester identity is snapshotted for history, while
+// the Better Auth user record stays the canonical identity source.
+export interface DonationRequest {
+  _id: ObjectId;
+  requesterUserId: string;
+  requesterNameSnapshot: string;
+  requesterEmailSnapshot: string;
+  recipient: {
+    name: string;
+    bloodGroup: BloodGroup;
+    district: string;
+    upazila: string;
+  };
+  hospital: { name: string; address: string };
+  donationDate: Date;
+  donationTime: string;
+  message: string;
+  status: RequestStatus;
+  acceptedDonorUserId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  deletedAt: Date | null;
+}
+
 // Typed accessors keep collection names in one place, so modules never repeat
 // string literals and a rename only touches this file.
 // The physical collection is `User_Profile` (created and maintained in Compass).
 export function userProfiles() {
   return getDb().collection<UserProfile>("User_Profile");
+}
+
+// Requests live in the `Donations_Request` collection, matching the database
+// naming used in Compass.
+export function donationRequests() {
+  return getDb().collection<DonationRequest>("Donations_Request");
 }
