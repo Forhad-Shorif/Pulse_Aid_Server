@@ -87,8 +87,32 @@ export function userProfiles() {
   return getDb().collection<UserProfile>("User_Profile");
 }
 
+// Commitment lifecycle of a donor against one blood request.
+export const DONATION_STATUSES = ["inprogress", "done", "canceled"] as const;
+export type DonationStatus = (typeof DONATION_STATUSES)[number];
+
+// One donor's commitment to one request. Request details stay in
+// `Donations_Request`; this document is the immutable history anchor.
+export interface Donation {
+  _id: ObjectId;
+  requestId: ObjectId;
+  donorUserId: string;
+  requestOwnerUserId: string;
+  status: DonationStatus;
+  acceptedAt: Date;
+  completedAt: Date | null;
+  canceledAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 // Requests live in the `Donations_Request` collection, matching the database
 // naming used in Compass.
 export function donationRequests() {
   return getDb().collection<DonationRequest>("Donations_Request");
+}
+
+// Commitments/history live in the `Donations` collection.
+export function donations() {
+  return getDb().collection<Donation>("Donations");
 }
