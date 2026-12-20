@@ -48,6 +48,7 @@ export interface UserProfile {
 
 // Typed accessors keep collection names in one place, so modules never repeat
 // string literals and a rename only touches this file.
+// The physical collection is `User_Profile` (created and maintained in Compass).
 export function userProfiles() {
-  return getDb().collection<UserProfile>("userProfiles");
+  return getDb().collection<UserProfile>("User_Profile");
 }
