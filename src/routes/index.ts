@@ -1,6 +1,7 @@
 import { Router } from "express";
 
 import { sendSuccess } from "../lib/http/response.js";
+import { donationRoutes } from "../modules/donations/donation.routes.js";
 import { requestRoutes } from "../modules/requests/request.routes.js";
 import { userRoutes } from "../modules/users/user.routes.js";
 import { uploadRoutes } from "../modules/uploads/upload.routes.js";
@@ -19,3 +20,4 @@ apiRouter.get("/health", (_req, res) => {
 apiRouter.use("/users", userRoutes);
 apiRouter.use("/uploads", uploadRoutes);
 apiRouter.use("/requests", requestRoutes);
+apiRouter.use("/donations", donationRoutes);

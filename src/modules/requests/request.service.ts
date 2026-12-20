@@ -47,7 +47,7 @@ function toApiStatus(status: RequestStatus): string {
 }
 
 // Formats a stored instant as the Bangladesh calendar date the user entered.
-function toDhakaDateString(date: Date): string {
+export function toDhakaDateString(date: Date): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: DHAKA_TZ,
     year: "numeric",
@@ -112,7 +112,7 @@ async function loadDonorIdentity(userId: string | null): Promise<{
 
 // Builds the response DTO. Requester email and donor identity are only exposed
 // to a signed-in viewer; guests get the public-safe summary.
-async function toRequestResponse(
+export async function toRequestResponse(
   doc: DonationRequest,
   viewer: AuthContext | null,
 ): Promise<RequestResponse> {

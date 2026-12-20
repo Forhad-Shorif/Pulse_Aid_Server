@@ -5,6 +5,7 @@ import {
   optionalAuthenticate,
   requireRole,
 } from "../../middleware/authenticate.js";
+import { acceptRequestController } from "../donations/donation.controller.js";
 import {
   createRequestController,
   deleteRequestController,
@@ -27,5 +28,6 @@ requestRoutes.get("/:id", optionalAuthenticate, getRequestController);
 
 // Donor-only writes; `requireRole` also rejects blocked accounts.
 requestRoutes.post("/", authenticate, requireRole("donors"), createRequestController);
+requestRoutes.post("/:id/accept", authenticate, requireRole("donors"), acceptRequestController);
 requestRoutes.patch("/:id", authenticate, requireRole("donors"), updateRequestController);
 requestRoutes.delete("/:id", authenticate, requireRole("donors"), deleteRequestController);
