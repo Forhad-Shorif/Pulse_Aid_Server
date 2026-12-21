@@ -1,7 +1,8 @@
 import { toNodeHandler } from "better-auth/node";
 import cors from "cors";
 import express from "express";
-import helmet from "helmet";
+// import helmet from "helmet";
+import * as helmetNs from "helmet";
 
 import { auth } from "./config/auth.js";
 import { trustedOrigins } from "./config/env.js";
@@ -11,11 +12,11 @@ import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
 import { apiRouter } from "./routes/index.js";
 
 const authHandler = toNodeHandler(auth);
-// Wraps helmet callable safely for Vercel CJS/ESM bundle builds without touching existing calls.
-const safeHelmet: typeof helmet =
-  typeof helmet === "function"
-    ? helmet
-    : (helmet as unknown as { default: typeof helmet }).default;
+
+// Resolves helmet callable across CJS/ESM bundle shapes on Vercel.
+type HelmetFn = (options?: Parameters<typeof import("helmet").default>[0]) => ReturnType<typeof import("helmet").default>;
+const helmetMiddleware: HelmetFn =
+  (helmetNs as unknown as { default?: HelmetFn }).default ?? (helmetNs as unknown as HelmetFn);
 
 // Creates the Express app; server.ts owns listening and shutdown so the app stays testable.
 export function createApp() {
@@ -26,7 +27,8 @@ export function createApp() {
 
   // Basic hardening headers for every request.
   // app.use(helmet());
-  app.use(safeHelmet());
+ // Basic hardening headers for every request.
+  app.use(helmetMiddleware());
 
   // Allow only the configured frontend origins, with cookies for Better Auth sessions.
   app.use(cors({ origin: trustedOrigins, credentials: true }));
