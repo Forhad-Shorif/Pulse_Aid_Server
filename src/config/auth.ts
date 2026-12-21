@@ -60,10 +60,7 @@ export const auth = betterAuth({
         // Rejects malformed location/blood data before any account is stored.
         before: async (user) => {
           const bloodGroup = user.bloodGroup;
-          if (
-            typeof bloodGroup !== "string" ||
-            !BLOOD_GROUPS.includes(bloodGroup as BloodGroup)
-          ) {
+          if ( typeof bloodGroup !== "string" || !BLOOD_GROUPS.includes(bloodGroup as BloodGroup)) {
             throw new APIError("BAD_REQUEST", {
               message: "Please choose a valid blood group.",
             });

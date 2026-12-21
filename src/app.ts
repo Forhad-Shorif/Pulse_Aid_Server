@@ -11,6 +11,11 @@ import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
 import { apiRouter } from "./routes/index.js";
 
 const authHandler = toNodeHandler(auth);
+// Wraps helmet callable safely for Vercel CJS/ESM bundle builds without touching existing calls.
+const safeHelmet: typeof helmet =
+  typeof helmet === "function"
+    ? helmet
+    : (helmet as unknown as { default: typeof helmet }).default;
 
 // Creates the Express app; server.ts owns listening and shutdown so the app stays testable.
 export function createApp() {
@@ -20,7 +25,8 @@ export function createApp() {
   app.set("trust proxy", 1);
 
   // Basic hardening headers for every request.
-  app.use(helmet());
+  // app.use(helmet());
+  app.use(safeHelmet());
 
   // Allow only the configured frontend origins, with cookies for Better Auth sessions.
   app.use(cors({ origin: trustedOrigins, credentials: true }));
