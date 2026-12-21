@@ -312,3 +312,75 @@ export interface Report {
 export function reports() {
   return getDb().collection<Report>("Reports");
 }
+
+export const PAYMENT_PROVIDERS = ["sslcommerz", "stripe"] as const;
+export type PaymentProvider = (typeof PAYMENT_PROVIDERS)[number];
+
+export const PAYMENT_TRANSACTION_STATUSES = [
+  "initiated",
+  "pending",
+  "successful",
+  "failed",
+  "canceled",
+  "refunded",
+] as const;
+export type PaymentTransactionStatus =
+  (typeof PAYMENT_TRANSACTION_STATUSES)[number];
+
+// Gateway transaction lifecycle only. Card data and raw provider payloads are
+// intentionally not part of the stored model or admin DTOs.
+export interface PaymentTransaction {
+  _id: ObjectId;
+  userId: string;
+  provider: PaymentProvider;
+  providerTransactionId: string;
+  amountPoisha: number;
+  currency: "BDT";
+  status: PaymentTransactionStatus;
+  verifiedAt: Date | null;
+  providerReference: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// Payment transactions live in `paymentTransactions` per Docs/07.
+export function paymentTransactions() {
+  return getDb().collection<PaymentTransaction>("paymentTransactions");
+}
+
+export const FUNDING_STATUSES = ["successful", "refunded"] as const;
+export type FundingStatus = (typeof FUNDING_STATUSES)[number];
+
+// Verified contribution ledger; one entry per successful payment transaction.
+export interface Funding {
+  _id: ObjectId;
+  userId: string;
+  paymentTransactionId: ObjectId;
+  amountPoisha: number;
+  currency: "BDT";
+  status: FundingStatus;
+  createdAt: Date;
+}
+
+// Verified funding ledger entries live in `fundings` per Docs/07.
+export function fundings() {
+  return getDb().collection<Funding>("fundings");
+}
+
+// Append-only admin/security audit record. Metadata must never contain
+// passwords, tokens, secrets or unnecessary personal details.
+export interface AuditLog {
+  _id: ObjectId;
+  actorUserId: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  metadata: Record<string, unknown>;
+  requestId: string;
+  createdAt: Date;
+}
+
+// Audit history lives in `auditLogs`; the module only inserts records.
+export function auditLogs() {
+  return getDb().collection<AuditLog>("auditLogs");
+}

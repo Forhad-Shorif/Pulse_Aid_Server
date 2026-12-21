@@ -157,14 +157,12 @@ async function loadThreadMessages(
   return byThread;
 }
 
-// Lists only threads where the caller is a participant.
-export async function listThreads(
-  context: AuthContext,
+// Shared paginated thread query so participant inbox and admin inbox reuse the
+// same safe DTO/message loading path with different filters.
+async function listThreadsByFilter(
+  filter: Filter<MessageThread>,
   query: ListThreadsQuery,
 ): Promise<{ items: ThreadResponse[]; meta: ApiMeta }> {
-  const filter: Filter<MessageThread> = {
-    participantIds: context.userId,
-  };
   const [threads, total] = await Promise.all([
     messageThreads()
       .find(filter)
@@ -195,6 +193,35 @@ export async function listThreads(
     ),
     meta: { page: query.page, limit: query.limit, total },
   };
+}
+
+// Lists only threads where the caller is a participant.
+export async function listThreads(
+  context: AuthContext,
+  query: ListThreadsQuery,
+): Promise<{ items: ThreadResponse[]; meta: ApiMeta }> {
+  return listThreadsByFilter({ participantIds: context.userId }, query);
+}
+
+// Admin inbox: only admin-directed/admin-managed threads the admin belongs to.
+// General donor-volunteer conversations are never exposed through this route.
+const ADMIN_INBOX_CATEGORIES: ThreadCategory[] = [
+  "admin_support",
+  "report_escalation",
+  "verification_request",
+];
+
+export async function listAdminThreads(
+  context: AuthContext,
+  query: ListThreadsQuery,
+): Promise<{ items: ThreadResponse[]; meta: ApiMeta }> {
+  return listThreadsByFilter(
+    {
+      participantIds: context.userId,
+      category: { $in: ADMIN_INBOX_CATEGORIES },
+    },
+    query,
+  );
 }
 
 // Reads one thread only for its participants.

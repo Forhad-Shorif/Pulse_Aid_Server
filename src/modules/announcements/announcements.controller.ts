@@ -8,8 +8,10 @@ import {
   listMyAnnouncements,
   listPublicAnnouncements,
   updateAnnouncement,
+  updateAnnouncementStatusByAdmin,
 } from "./announcements.service.js";
 import {
+  adminUpdateAnnouncementStatusSchema,
   announcementIdSchema,
   createAnnouncementSchema,
   listPublicAnnouncementsQuerySchema,
@@ -71,4 +73,19 @@ export async function deleteAnnouncementController(
   const announcementId = announcementIdSchema.parse(req.params.id);
   const result = await deleteAnnouncement(getAuth(req), announcementId);
   sendSuccess(res, result, { message: "Announcement archived" });
+}
+
+// PATCH /api/v1/admin/announcements/:id/status — admin moderation status only.
+export async function updateAdminAnnouncementStatusController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const announcementId = announcementIdSchema.parse(req.params.id);
+  const input = adminUpdateAnnouncementStatusSchema.parse(req.body);
+  const updated = await updateAnnouncementStatusByAdmin(
+    getAuth(req),
+    announcementId,
+    input,
+  );
+  sendSuccess(res, updated, { message: "Announcement status updated" });
 }

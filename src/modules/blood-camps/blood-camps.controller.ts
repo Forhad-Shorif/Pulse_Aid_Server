@@ -8,8 +8,10 @@ import {
   listMyCamps,
   listPublicCamps,
   updateCamp,
+  updateCampStatusByAdmin,
 } from "./blood-camps.service.js";
 import {
+  adminUpdateCampStatusSchema,
   campIdSchema,
   createCampSchema,
   listMyCampsQuerySchema,
@@ -69,4 +71,15 @@ export async function deleteCampController(
   const campId = campIdSchema.parse(req.params.id);
   const result = await deleteCamp(getAuth(req), campId);
   sendSuccess(res, result, { message: "Blood camp announcement removed" });
+}
+
+// PATCH /api/v1/admin/blood-camps/:id/status — admin moderation status only.
+export async function updateAdminCampStatusController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const campId = campIdSchema.parse(req.params.id);
+  const input = adminUpdateCampStatusSchema.parse(req.body);
+  const updated = await updateCampStatusByAdmin(getAuth(req), campId, input);
+  sendSuccess(res, updated, { message: "Blood camp status updated" });
 }

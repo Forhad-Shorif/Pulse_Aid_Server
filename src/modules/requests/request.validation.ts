@@ -42,6 +42,19 @@ export const updateRequestSchema = createRequestSchema
     message: "Provide at least one field to update.",
   });
 
+// Admin may edit allow-listed request fields or apply an audited status
+// transition. Reopening terminal requests is not part of this schema.
+export const adminUpdateRequestSchema = createRequestSchema
+  .partial()
+  .extend({
+    status: z
+      .enum(["pending", "in_progress", "inprogress", "done", "canceled"])
+      .optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "Provide at least one field to update.",
+  });
+
 // Volunteer status workflow: stored states are pending/inprogress/done/canceled;
 // dashboards send `in_progress`, which normalizes to the stored `inprogress`.
 export const updateRequestStatusSchema = z.object({
@@ -95,6 +108,9 @@ export const requestIdSchema = z
 
 export type CreateRequestInput = z.infer<typeof createRequestSchema>;
 export type UpdateRequestInput = z.infer<typeof updateRequestSchema>;
+export type AdminUpdateRequestInput = z.infer<
+  typeof adminUpdateRequestSchema
+>;
 export type UpdateRequestStatusInput = z.infer<
   typeof updateRequestStatusSchema
 >;

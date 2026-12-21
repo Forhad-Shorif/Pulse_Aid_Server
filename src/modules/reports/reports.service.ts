@@ -8,6 +8,7 @@ import {
   type ReportStatus,
   type ReportTargetType,
 } from "../../db/collections.js";
+import { recordAuditLog } from "../../lib/audit/audit-log.js";
 import { AppError } from "../../lib/errors/app-error.js";
 import type { ApiMeta } from "../../lib/http/response.js";
 import type { AuthContext } from "../../types/auth.js";
@@ -282,6 +283,19 @@ export async function reviewReport(
       "This report changed. Reload and try again.",
     );
   }
+
+  await recordAuditLog({
+    actorUserId: context.userId,
+    action: "report.review",
+    targetType: "report",
+    targetId: reportId,
+    metadata: {
+      action: input.action,
+      fromStatus: existing.status,
+      toStatus: nextStatus,
+      assignedVolunteerId: updated.assignedVolunteerId,
+    },
+  });
 
   return toReportResponse(
     updated,

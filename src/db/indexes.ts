@@ -1,11 +1,14 @@
 import {
   announcements,
+  auditLogs,
   bloodCamps,
   donationRequests,
   donations,
   donorAvailability,
+  fundings,
   messageThreads,
   messages,
+  paymentTransactions,
   reports,
   userProfiles,
 } from "./collections.js";
@@ -115,6 +118,35 @@ export async function ensureIndexes(): Promise<void> {
       key: { assignedVolunteerId: 1, status: 1, createdAt: -1 },
       name: "assignee_status_recent",
     },
+  ]);
+
+  // Safe payment metadata and verified funding ledger operational queries.
+  await paymentTransactions().createIndexes([
+    {
+      key: { provider: 1, providerTransactionId: 1 },
+      name: "provider_transaction_unique",
+      unique: true,
+    },
+    { key: { userId: 1, createdAt: -1 }, name: "user_recent" },
+  ]);
+  await fundings().createIndexes([
+    { key: { userId: 1, createdAt: -1 }, name: "user_recent" },
+    {
+      key: { paymentTransactionId: 1 },
+      name: "payment_transaction_unique",
+      unique: true,
+    },
+    { key: { status: 1, createdAt: -1 }, name: "status_recent" },
+  ]);
+
+  // Append-only audit history is read newest first by actor/target/action.
+  await auditLogs().createIndexes([
+    { key: { actorUserId: 1, createdAt: -1 }, name: "actor_recent" },
+    {
+      key: { targetType: 1, targetId: 1, createdAt: -1 },
+      name: "target_recent",
+    },
+    { key: { action: 1, createdAt: -1 }, name: "action_recent" },
   ]);
 
   console.log("Database indexes are ready");
