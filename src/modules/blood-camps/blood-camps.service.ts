@@ -6,10 +6,12 @@ import {
   type BloodGroup,
   type CampStatus,
 } from "../../db/collections.js";
+import { recordAuditLog } from "../../lib/audit/audit-log.js";
 import { AppError } from "../../lib/errors/app-error.js";
 import type { ApiMeta } from "../../lib/http/response.js";
 import type { AuthContext } from "../../types/auth.js";
 import type {
+  AdminUpdateCampStatusInput,
   CampStatusFilter,
   CreateCampInput,
   ListMyCampsQuery,
@@ -255,4 +257,34 @@ export async function deleteCamp(
   });
   if (result.deletedCount === 0) throw campNotFound();
   return { id: campId, deleted: true };
+}
+
+// Admin moderation changes only a camp's lifecycle status and records an audit
+// entry; owner-only edits/deletes stay guarded by session user checks.
+export async function updateCampStatusByAdmin(
+  context: AuthContext,
+  campId: string,
+  input: AdminUpdateCampStatusInput,
+): Promise<BloodCampResponse> {
+  const existing = await bloodCamps().findOne({
+    _id: new ObjectId(campId),
+  });
+  if (!existing) throw campNotFound();
+  if (existing.status === input.status) return toCampResponse(existing);
+
+  const updated = await bloodCamps().findOneAndUpdate(
+    { _id: existing._id },
+    { $set: { status: input.status, updatedAt: new Date() } },
+    { returnDocument: "after" },
+  );
+  if (!updated) throw campNotFound();
+
+  await recordAuditLog({
+    actorUserId: context.userId,
+    action: "camp.status.update",
+    targetType: "bloodCamp",
+    targetId: campId,
+    metadata: { fromStatus: existing.status, toStatus: input.status },
+  });
+  return toCampResponse(updated);
 }

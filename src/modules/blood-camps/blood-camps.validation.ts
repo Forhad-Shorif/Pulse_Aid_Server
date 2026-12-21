@@ -54,6 +54,11 @@ export const updateCampSchema = z
     message: "Provide at least one field to update.",
   });
 
+// Admin moderation changes only the camp lifecycle status.
+export const adminUpdateCampStatusSchema = z.object({
+  status: z.enum(CAMP_STATUSES),
+});
+
 // MongoDB ObjectIds arrive as strings; anything else is an invalid id.
 export const campIdSchema = z
   .string()
@@ -109,6 +114,9 @@ export const listMyCampsQuerySchema = z.object({
 
 export type CreateCampInput = z.infer<typeof createCampSchema>;
 export type UpdateCampInput = z.infer<typeof updateCampSchema>;
+export type AdminUpdateCampStatusInput = z.infer<
+  typeof adminUpdateCampStatusSchema
+>;
 export type ListPublicCampsQuery = z.infer<typeof listPublicCampsQuerySchema>;
 export type ListMyCampsQuery = z.infer<typeof listMyCampsQuerySchema>;
 export type CampStatusFilter = CampStatus | "all" | "upcoming";

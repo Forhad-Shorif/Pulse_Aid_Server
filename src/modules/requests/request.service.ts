@@ -8,10 +8,12 @@ import {
   type DonationRequest,
   type RequestStatus,
 } from "../../db/collections.js";
+import { recordAuditLog } from "../../lib/audit/audit-log.js";
 import { AppError } from "../../lib/errors/app-error.js";
 import type { ApiMeta } from "../../lib/http/response.js";
 import type { AuthContext } from "../../types/auth.js";
 import type {
+  AdminUpdateRequestInput,
   CreateRequestInput,
   ListRequestsQuery,
   UpdateRequestInput,
@@ -204,11 +206,19 @@ export async function listRequests(
 
   if (query.search) {
     const pattern = new RegExp(escapeRegex(query.search), "i");
-    filter.$or = [
+    const clauses: Record<string, unknown>[] = [
       { "recipient.name": pattern },
       { "hospital.name": pattern },
       { "hospital.address": pattern },
     ];
+    // Staff/admin search may also match the request location fields.
+    if (options.staff) {
+      clauses.push(
+        { "recipient.district": pattern },
+        { "recipient.upazila": pattern },
+      );
+    }
+    filter.$or = clauses;
   }
 
   const sort = (
@@ -467,4 +477,267 @@ export async function deleteRequest(
   }
 
   return { id: existing._id.toHexString() };
+}
+
+// Admin request update: allow-listed field edits and status moves recorded in
+// audit metadata without logging personal field values. Terminal done/canceled
+// requests stay closed; active donations follow status changes transactionally.
+export async function adminUpdateRequest(
+  context: AuthContext,
+  requestId: string,
+  input: AdminUpdateRequestInput,
+): Promise<RequestResponse> {
+  const existing = await donationRequests().findOne({
+    _id: new ObjectId(requestId),
+    deletedAt: null,
+  });
+  if (!existing) {
+    throw new AppError(
+      404,
+      "REQUEST_NOT_FOUND",
+      "This donation request is no longer available.",
+    );
+  }
+
+  const nextStatus: RequestStatus | undefined =
+    input.status === "in_progress" ? "inprogress" : input.status;
+  if (
+    (existing.status === "done" || existing.status === "canceled") &&
+    nextStatus &&
+    nextStatus !== existing.status
+  ) {
+    throw new AppError(
+      409,
+      "REQUEST_REOPEN_FORBIDDEN",
+      "Completed or canceled requests cannot be reopened.",
+    );
+  }
+
+  const set: Record<string, unknown> = {};
+  const changedFields: string[] = [];
+
+  if (
+    input.recipientName !== undefined &&
+    input.recipientName !== existing.recipient.name
+  ) {
+    set["recipient.name"] = input.recipientName;
+    changedFields.push("recipientName");
+  }
+  if (
+    input.bloodGroup !== undefined &&
+    input.bloodGroup !== existing.recipient.bloodGroup
+  ) {
+    set["recipient.bloodGroup"] = input.bloodGroup;
+    changedFields.push("bloodGroup");
+  }
+  if (
+    input.recipientDistrict !== undefined &&
+    input.recipientDistrict !== existing.recipient.district
+  ) {
+    set["recipient.district"] = input.recipientDistrict;
+    changedFields.push("recipientDistrict");
+  }
+  if (
+    input.recipientUpazila !== undefined &&
+    input.recipientUpazila !== existing.recipient.upazila
+  ) {
+    set["recipient.upazila"] = input.recipientUpazila;
+    changedFields.push("recipientUpazila");
+  }
+  if (
+    input.hospitalName !== undefined &&
+    input.hospitalName !== existing.hospital.name
+  ) {
+    set["hospital.name"] = input.hospitalName;
+    changedFields.push("hospitalName");
+  }
+  if (
+    input.fullAddress !== undefined &&
+    input.fullAddress !== existing.hospital.address
+  ) {
+    set["hospital.address"] = input.fullAddress;
+    changedFields.push("fullAddress");
+  }
+  if (
+    input.requestMessage !== undefined &&
+    input.requestMessage !== existing.message
+  ) {
+    set.message = input.requestMessage;
+    changedFields.push("requestMessage");
+  }
+  if (input.donationDate !== undefined || input.donationTime !== undefined) {
+    const currentDate = toDhakaDateString(existing.donationDate);
+    const nextDate = input.donationDate ?? currentDate;
+    const nextTime = input.donationTime ?? existing.donationTime;
+    if (nextDate !== currentDate || nextTime !== existing.donationTime) {
+      assertNotPast(nextDate);
+      set.donationDate = toDonationDate(nextDate, nextTime);
+      set.donationTime = nextTime;
+      if (nextDate !== currentDate) changedFields.push("donationDate");
+      if (nextTime !== existing.donationTime) changedFields.push("donationTime");
+    }
+  }
+  if (nextStatus && nextStatus !== existing.status) {
+    set.status = nextStatus;
+    changedFields.push("status");
+    if (nextStatus === "pending" && existing.acceptedDonorUserId) {
+      set.acceptedDonorUserId = null;
+    }
+  }
+
+  if (changedFields.length === 0) {
+    return toRequestResponse(existing, context);
+  }
+
+  const session = getDb().client.startSession();
+  let updated: DonationRequest | null = null;
+
+  try {
+    await session.withTransaction(async () => {
+      const now = new Date();
+      updated = await donationRequests().findOneAndUpdate(
+        { _id: existing._id, status: existing.status, deletedAt: null },
+        { $set: { ...set, updatedAt: now } },
+        { returnDocument: "after", session },
+      );
+      if (!updated) {
+        throw new AppError(
+          409,
+          "REQUEST_STATUS_CHANGED",
+          "This request changed. Reload and try again.",
+        );
+      }
+
+      // Keep active donor commitments aligned with the admin status decision.
+      if (nextStatus && nextStatus !== existing.status) {
+        if (nextStatus === "done" || nextStatus === "canceled") {
+          await donations().updateMany(
+            { requestId: existing._id, status: "inprogress" },
+            {
+              $set: {
+                status: nextStatus,
+                ...(nextStatus === "done"
+                  ? { completedAt: now, canceledAt: null }
+                  : { canceledAt: now, completedAt: null }),
+                updatedAt: now,
+              },
+            },
+            { session },
+          );
+        } else if (nextStatus === "pending") {
+          await donations().updateMany(
+            { requestId: existing._id, status: "inprogress" },
+            {
+              $set: {
+                status: "canceled",
+                canceledAt: now,
+                completedAt: null,
+                updatedAt: now,
+              },
+            },
+            { session },
+          );
+        }
+      }
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  if (!updated) {
+    throw new AppError(
+      409,
+      "REQUEST_STATUS_CHANGED",
+      "This request changed. Reload and try again.",
+    );
+  }
+
+  const metadata: Record<string, unknown> = { changedFields };
+  if (nextStatus && nextStatus !== existing.status) {
+    metadata.fromStatus = existing.status;
+    metadata.toStatus = nextStatus;
+  }
+  await recordAuditLog({
+    actorUserId: context.userId,
+    action: "request.update",
+    targetType: "request",
+    targetId: requestId,
+    metadata,
+  });
+
+  return toRequestResponse(updated, context);
+}
+
+// Admin soft delete: hides the request from lists while preserving history and
+// canceling any still-active commitment atomically. Recorded in audit logs.
+export async function adminDeleteRequest(
+  context: AuthContext,
+  requestId: string,
+): Promise<{ id: string; deleted: true }> {
+  const existing = await donationRequests().findOne({
+    _id: new ObjectId(requestId),
+    deletedAt: null,
+  });
+  if (!existing) {
+    throw new AppError(
+      404,
+      "REQUEST_NOT_FOUND",
+      "This donation request is no longer available.",
+    );
+  }
+
+  const isActive =
+    existing.status === "pending" || existing.status === "inprogress";
+  const session = getDb().client.startSession();
+
+  try {
+    await session.withTransaction(async () => {
+      const now = new Date();
+      const result = await donationRequests().updateOne(
+        { _id: existing._id, deletedAt: null },
+        {
+          $set: {
+            deletedAt: now,
+            updatedAt: now,
+            ...(isActive ? { status: "canceled" } : {}),
+          },
+        },
+        { session },
+      );
+      if (result.modifiedCount === 0) {
+        throw new AppError(
+          409,
+          "REQUEST_STATUS_CHANGED",
+          "This request changed. Reload and try again.",
+        );
+      }
+
+      if (isActive) {
+        await donations().updateMany(
+          { requestId: existing._id, status: "inprogress" },
+          {
+            $set: {
+              status: "canceled",
+              canceledAt: now,
+              completedAt: null,
+              updatedAt: now,
+            },
+          },
+          { session },
+        );
+      }
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  await recordAuditLog({
+    actorUserId: context.userId,
+    action: "request.delete",
+    targetType: "request",
+    targetId: requestId,
+    metadata: { fromStatus: existing.status, softDeleted: true },
+  });
+
+  return { id: requestId, deleted: true };
 }

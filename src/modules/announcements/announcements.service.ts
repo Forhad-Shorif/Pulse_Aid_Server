@@ -9,10 +9,12 @@ import {
   type AnnouncementPriority,
   type AnnouncementStatus,
 } from "../../db/collections.js";
+import { recordAuditLog } from "../../lib/audit/audit-log.js";
 import { AppError } from "../../lib/errors/app-error.js";
 import type { ApiMeta } from "../../lib/http/response.js";
 import type { AuthContext } from "../../types/auth.js";
 import type {
+  AdminUpdateAnnouncementStatusInput,
   CreateAnnouncementInput,
   ListPublicAnnouncementsQuery,
   UpdateAnnouncementInput,
@@ -88,6 +90,11 @@ async function loadAuthorNames(userIds: string[]): Promise<Map<string, string>> 
     byId.set(id, typeof user.name === "string" ? user.name : "");
   }
   return byId;
+}
+
+// Loads one author name for a mutation response.
+async function loadAuthorName(userId: string): Promise<string> {
+  return (await loadAuthorNames([userId])).get(userId) ?? "";
 }
 
 // Shared 404 so missing and foreign notices answer identically.
@@ -240,4 +247,42 @@ export async function deleteAnnouncement(
   );
   if (!updated) throw announcementNotFound();
   return { id: announcementId, status: "archived" };
+}
+
+// Admin moderation changes only a notice's lifecycle status and records an
+// audit entry; owner-only content edits stay on the volunteer routes.
+export async function updateAnnouncementStatusByAdmin(
+  context: AuthContext,
+  announcementId: string,
+  input: AdminUpdateAnnouncementStatusInput,
+): Promise<AnnouncementResponse> {
+  const existing = await announcements().findOne({
+    _id: new ObjectId(announcementId),
+  });
+  if (!existing) throw announcementNotFound();
+  if (existing.status === input.status) {
+    return toAnnouncementResponse(
+      existing,
+      await loadAuthorName(existing.createdByUserId),
+    );
+  }
+
+  const updated = await announcements().findOneAndUpdate(
+    { _id: existing._id },
+    { $set: { status: input.status, updatedAt: new Date() } },
+    { returnDocument: "after" },
+  );
+  if (!updated) throw announcementNotFound();
+
+  await recordAuditLog({
+    actorUserId: context.userId,
+    action: "announcement.status.update",
+    targetType: "announcement",
+    targetId: announcementId,
+    metadata: { fromStatus: existing.status, toStatus: input.status },
+  });
+  return toAnnouncementResponse(
+    updated,
+    await loadAuthorName(updated.createdByUserId),
+  );
 }

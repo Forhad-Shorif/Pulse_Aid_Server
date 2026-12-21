@@ -1,6 +1,7 @@
 import { Router } from "express";
 
 import { sendSuccess } from "../lib/http/response.js";
+import { adminRoutes } from "../modules/admin/admin.routes.js";
 import { analyticsRoutes } from "../modules/analytics/analytics.routes.js";
 import { announcementRoutes } from "../modules/announcements/announcements.routes.js";
 import { availabilityRoutes } from "../modules/availability/availability.routes.js";
@@ -31,6 +32,7 @@ apiRouter.use("/donations", donationRoutes);
 apiRouter.use("/donors", donorRoutes);
 apiRouter.use("/availability", availabilityRoutes);
 apiRouter.use("/analytics", analyticsRoutes);
+apiRouter.use("/admin", adminRoutes);
 apiRouter.use("/blood-camps", bloodCampRoutes);
 apiRouter.use("/announcements", announcementRoutes);
 apiRouter.use("/messages", messageRoutes);

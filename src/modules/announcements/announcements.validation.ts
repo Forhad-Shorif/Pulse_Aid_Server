@@ -49,6 +49,11 @@ export const updateAnnouncementSchema = z
     message: "Provide at least one field to update.",
   });
 
+// Admin moderation changes only the notice lifecycle status.
+export const adminUpdateAnnouncementStatusSchema = z.object({
+  status: z.enum(ANNOUNCEMENT_STATUSES),
+});
+
 // MongoDB ObjectIds arrive as strings; anything else is an invalid id.
 export const announcementIdSchema = z
   .string()
@@ -75,6 +80,9 @@ export type CreateAnnouncementInput = z.infer<
 >;
 export type UpdateAnnouncementInput = z.infer<
   typeof updateAnnouncementSchema
+>;
+export type AdminUpdateAnnouncementStatusInput = z.infer<
+  typeof adminUpdateAnnouncementStatusSchema
 >;
 export type ListPublicAnnouncementsQuery = z.infer<
   typeof listPublicAnnouncementsQuerySchema

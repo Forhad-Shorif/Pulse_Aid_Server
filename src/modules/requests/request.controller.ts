@@ -3,6 +3,8 @@ import type { Request, Response } from "express";
 import { sendSuccess } from "../../lib/http/response.js";
 import { getAuth } from "../../middleware/authenticate.js";
 import {
+  adminDeleteRequest,
+  adminUpdateRequest,
   createRequest,
   deleteRequest,
   getRequestDetail,
@@ -11,6 +13,7 @@ import {
   updateRequestStatus,
 } from "./request.service.js";
 import {
+  adminUpdateRequestSchema,
   createRequestSchema,
   listRequestsQuerySchema,
   requestIdSchema,
@@ -106,4 +109,38 @@ export async function deleteRequestController(
   const requestId = requestIdSchema.parse(req.params.id);
   const result = await deleteRequest(getAuth(req), requestId);
   sendSuccess(res, result, { message: "Donation request canceled" });
+}
+
+// GET /api/v1/admin/requests — admin queue with the same safe filters.
+export async function listAdminRequestsController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const query = listRequestsQuerySchema.parse(req.query);
+  const { items, meta } = await listRequests(query, {
+    viewer: getAuth(req),
+    staff: true,
+  });
+  sendSuccess(res, items, { message: "Donation requests loaded", meta });
+}
+
+// PATCH /api/v1/admin/requests/:id — audited admin edit/status update.
+export async function updateAdminRequestController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const requestId = requestIdSchema.parse(req.params.id);
+  const input = adminUpdateRequestSchema.parse(req.body);
+  const updated = await adminUpdateRequest(getAuth(req), requestId, input);
+  sendSuccess(res, updated, { message: "Donation request updated" });
+}
+
+// DELETE /api/v1/admin/requests/:id — audited soft delete/cancel.
+export async function deleteAdminRequestController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const requestId = requestIdSchema.parse(req.params.id);
+  const result = await adminDeleteRequest(getAuth(req), requestId);
+  sendSuccess(res, result, { message: "Donation request removed" });
 }

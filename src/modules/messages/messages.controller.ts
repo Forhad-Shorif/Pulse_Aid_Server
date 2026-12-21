@@ -6,6 +6,7 @@ import {
   closeThread,
   createThread,
   getThread,
+  listAdminThreads,
   listThreadMessages,
   listThreads,
   sendMessage,
@@ -87,4 +88,14 @@ export async function closeThreadController(
   const threadId = threadIdSchema.parse(req.params.id);
   const thread = await closeThread(getAuth(req), threadId);
   sendSuccess(res, thread, { message: "Thread marked as reviewed" });
+}
+
+// GET /api/v1/admin/messages — admin-directed inbox threads only.
+export async function listAdminThreadsController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const query = listThreadsQuerySchema.parse(req.query);
+  const { items, meta } = await listAdminThreads(getAuth(req), query);
+  sendSuccess(res, items, { message: "Admin message threads loaded", meta });
 }

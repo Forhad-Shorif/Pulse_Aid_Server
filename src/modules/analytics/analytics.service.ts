@@ -2,6 +2,7 @@ import { getDb } from "../../db/client.js";
 import {
   BLOOD_GROUPS,
   donationRequests,
+  fundings,
   type BloodGroup,
   type RequestStatus,
 } from "../../db/collections.js";
@@ -144,10 +145,9 @@ async function loadTrend(
   return labels.map((label) => ({ label, count: counts.get(label) ?? 0 }));
 }
 
-// Aggregates the volunteer dashboard from live collections. Funding is a
-// summary total only; individual payment rows are never returned here.
-export async function getVolunteerAnalytics(
-  _context: AuthContext,
+// Loads the shared staff dashboard aggregate from live collections. Funding
+// comes only from verified successful ledger entries, never raw payment rows.
+async function loadPlatformAnalytics(
   query: AnalyticsQuery,
 ): Promise<VolunteerAnalyticsResponse> {
   const db = getDb();
@@ -170,10 +170,9 @@ export async function getVolunteerAnalytics(
         ])
         .toArray(),
       loadTrend(query.range),
-      db
-        .collection("Payments")
+      fundings()
         .aggregate<{ totalPoisha: number }>([
-          { $match: { status: "successful" } },
+          { $match: { status: "successful", currency: "BDT" } },
           { $group: { _id: null, totalPoisha: { $sum: "$amountPoisha" } } },
         ])
         .toArray(),
@@ -208,4 +207,20 @@ export async function getVolunteerAnalytics(
     })),
     trend,
   };
+}
+
+// Volunteer dashboard aggregate: same safe platform summary, no payment rows.
+export async function getVolunteerAnalytics(
+  _context: AuthContext,
+  query: AnalyticsQuery,
+): Promise<VolunteerAnalyticsResponse> {
+  return loadPlatformAnalytics(query);
+}
+
+// Admin dashboard aggregate: authoritative KPI totals and bounded chart data.
+export async function getAdminAnalytics(
+  _context: AuthContext,
+  query: AnalyticsQuery,
+): Promise<VolunteerAnalyticsResponse> {
+  return loadPlatformAnalytics(query);
 }
