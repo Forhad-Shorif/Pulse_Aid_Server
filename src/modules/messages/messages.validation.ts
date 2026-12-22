@@ -32,6 +32,10 @@ export const threadIdSchema = z
   .string()
   .regex(/^[0-9a-fA-F]{24}$/, "Invalid thread id");
 
+export const messageIdSchema = z
+  .string()
+  .regex(/^[0-9a-fA-F]{24}$/, "Invalid message id");
+
 const pageParam = z.preprocess(
   (value) => (value === "" ? undefined : value),
   z.coerce.number().int().min(1).default(1),

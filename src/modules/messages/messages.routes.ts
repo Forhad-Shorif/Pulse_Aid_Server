@@ -4,6 +4,8 @@ import { authenticate, requireRole } from "../../middleware/authenticate.js";
 import {
   closeThreadController,
   createThreadController,
+  deleteMessageController,
+  deleteThreadController,
   getThreadController,
   listThreadMessagesController,
   listThreadsController,
@@ -49,4 +51,18 @@ messageRoutes.patch(
   authenticate,
   requireRole("volunteers", "admin"),
   closeThreadController,
+);
+
+// Delete controls: participants remove their own message or whole thread.
+messageRoutes.delete(
+  "/threads/:id/messages/:messageId",
+  authenticate,
+  requireRole(),
+  deleteMessageController,
+);
+messageRoutes.delete(
+  "/threads/:id",
+  authenticate,
+  requireRole(),
+  deleteThreadController,
 );

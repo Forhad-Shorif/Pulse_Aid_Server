@@ -5,6 +5,8 @@ import { getAuth } from "../../middleware/authenticate.js";
 import {
   closeThread,
   createThread,
+  deleteMessage,
+  deleteThread,
   getThread,
   listAdminThreads,
   listThreadMessages,
@@ -14,6 +16,7 @@ import {
 import {
   createThreadSchema,
   listThreadsQuerySchema,
+  messageIdSchema,
   sendMessageSchema,
   threadIdSchema,
 } from "./messages.validation.js";
@@ -88,6 +91,27 @@ export async function closeThreadController(
   const threadId = threadIdSchema.parse(req.params.id);
   const thread = await closeThread(getAuth(req), threadId);
   sendSuccess(res, thread, { message: "Thread marked as reviewed" });
+}
+
+// DELETE /api/v1/messages/threads/:id/messages/:messageId — sender-only delete.
+export async function deleteMessageController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const threadId = threadIdSchema.parse(req.params.id);
+  const messageId = messageIdSchema.parse(req.params.messageId);
+  const result = await deleteMessage(getAuth(req), threadId, messageId);
+  sendSuccess(res, result, { message: "Message deleted" });
+}
+
+// DELETE /api/v1/messages/threads/:id — participant deletes whole conversation.
+export async function deleteThreadController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const threadId = threadIdSchema.parse(req.params.id);
+  const result = await deleteThread(getAuth(req), threadId);
+  sendSuccess(res, result, { message: "Conversation deleted" });
 }
 
 // GET /api/v1/admin/messages — admin-directed inbox threads only.
