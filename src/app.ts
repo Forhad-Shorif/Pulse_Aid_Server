@@ -1,11 +1,11 @@
 import { toNodeHandler } from "better-auth/node";
 import cors from "cors";
 import express from "express";
-// import helmet from "helmet";
-import * as helmetNs from "helmet";
+import helmet from "helmet";
 
 import { auth } from "./config/auth.js";
 import { trustedOrigins } from "./config/env.js";
+import { ensureDatabaseReady } from "./db/bootstrap.js";
 import { isMongoConnected } from "./db/client.js";
 import { sendSuccess } from "./lib/http/response.js";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
@@ -13,12 +13,8 @@ import { apiRouter } from "./routes/index.js";
 
 const authHandler = toNodeHandler(auth);
 
-// Resolves helmet callable across CJS/ESM bundle shapes on Vercel.
-type HelmetFn = (options?: Parameters<typeof import("helmet").default>[0]) => ReturnType<typeof import("helmet").default>;
-const helmetMiddleware: HelmetFn =
-  (helmetNs as unknown as { default?: HelmetFn }).default ?? (helmetNs as unknown as HelmetFn);
-
-// Creates the Express app; server.ts owns listening and shutdown so the app stays testable.
+// Creates the Express app; server.ts owns listening and shutdown locally while
+// Vercel can run the default export below as a single serverless function.
 export function createApp() {
   const app = express();
 
@@ -26,12 +22,25 @@ export function createApp() {
   app.set("trust proxy", 1);
 
   // Basic hardening headers for every request.
-  // app.use(helmet());
- // Basic hardening headers for every request.
-  app.use(helmetMiddleware());
+  app.use(helmet());
 
   // Allow only the configured frontend origins, with cookies for Better Auth sessions.
   app.use(cors({ origin: trustedOrigins, credentials: true }));
+
+  // Health probes stay dependency-free; every API/auth call waits for the shared
+  // MongoDB connection so serverless cold starts behave like the local server.
+  app.use(async (req, _res, next) => {
+    if (req.path === "/health/live" || req.path === "/health/ready") {
+      next();
+      return;
+    }
+    try {
+      await ensureDatabaseReady();
+      next();
+    } catch (error) {
+      next(error);
+    }
+  });
 
   // Better Auth owns `/api/auth/*` and reads its own raw body, so it mounts
   // before express.json(). Matching on the original path keeps the full URL
@@ -75,3 +84,7 @@ export function createApp() {
 
   return app;
 }
+
+// Default export is what Vercel's Express runtime serves in production.
+const app = createApp();
+export default app;
