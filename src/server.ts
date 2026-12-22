@@ -1,14 +1,11 @@
-import { createApp } from "./app.js";
+import app from "./app.js";
 import { env } from "./config/env.js";
-import { connectToMongoDB, disconnectFromMongoDB } from "./db/client.js";
-import { ensureIndexes } from "./db/indexes.js";
+import { ensureDatabaseReady } from "./db/bootstrap.js";
+import { disconnectFromMongoDB } from "./db/client.js";
 
 // Connects dependencies first, then starts the HTTP listener.
 async function start() {
-  await connectToMongoDB();
-  await ensureIndexes();
-
-  const app = createApp();
+  await ensureDatabaseReady();
 
   const server = app.listen(env.PORT, () => {
     console.log(`PulseAid server running at http://localhost:${env.PORT}`);

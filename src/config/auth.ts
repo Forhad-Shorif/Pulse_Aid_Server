@@ -17,6 +17,14 @@ export const auth = betterAuth({
   basePath: "/api/auth",
   secret: env.BETTER_AUTH_SECRET,
   trustedOrigins,
+  // Vercel frontend and backend live on different origins, so production
+  // cookies must be Secure + SameSite=None; local HTTP stays Lax.
+  advanced: {
+    defaultCookieAttributes:
+      env.NODE_ENV === "production"
+        ? { sameSite: "none", secure: true }
+        : { sameSite: "lax", secure: false },
+  },
   database: mongodbAdapter(mongoClient.db(env.MONGODB_DB_NAME), {
     client: mongoClient,
     // Standalone local MongoDB has no replica set, so multi-document transactions

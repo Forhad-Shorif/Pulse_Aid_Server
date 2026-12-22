@@ -7,13 +7,25 @@ const client = new MongoClient(env.MONGODB_CONNECTION_STRING);
 const database = client.db(env.MONGODB_DB_NAME);
 
 let connected = false;
+let connectPromise: Promise<void> | null = null;
 
-// Opens the connection pool; called once during startup before serving traffic.
-export async function connectToMongoDB(): Promise<void> {
-  await client.connect();
-  connected = true;
-  // Always an explicit name so Better Auth and app collections share one database.
-  console.log(`MongoDB connected: ${env.MONGODB_DB_NAME}`);
+// Opens the connection pool once; repeat callers share the same promise.
+export function connectToMongoDB(): Promise<void> {
+  if (connected) return Promise.resolve();
+  if (!connectPromise) {
+    connectPromise = client
+      .connect()
+      .then(() => {
+        connected = true;
+        // Always an explicit name so Better Auth and app collections share one database.
+        console.log(`MongoDB connected: ${env.MONGODB_DB_NAME}`);
+      })
+      .catch((error) => {
+        connectPromise = null;
+        throw error;
+      });
+  }
+  return connectPromise;
 }
 
 // Returns the database handle. It is safe to call before connecting because
@@ -36,4 +48,5 @@ export function isMongoConnected(): boolean {
 export async function disconnectFromMongoDB(): Promise<void> {
   await client.close();
   connected = false;
+  connectPromise = null;
 }
