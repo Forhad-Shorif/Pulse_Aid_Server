@@ -7,6 +7,7 @@ import {
   deleteCamp,
   listMyCamps,
   listPublicCamps,
+  setCampInterest,
   updateCamp,
   updateCampStatusByAdmin,
 } from "./blood-camps.service.js";
@@ -19,13 +20,14 @@ import {
   updateCampSchema,
 } from "./blood-camps.validation.js";
 
-// GET /api/v1/blood-camps — public published camps only.
+// GET /api/v1/blood-camps — public published camps; signed-in donors also get
+// their own interest flag from optionalAuthenticate.
 export async function listPublicCampsController(
   req: Request,
   res: Response,
 ): Promise<void> {
   const query = listPublicCampsQuerySchema.parse(req.query);
-  const { items, meta } = await listPublicCamps(query);
+  const { items, meta } = await listPublicCamps(query, req.auth?.userId);
   sendSuccess(res, items, { message: "Blood camps loaded", meta });
 }
 
@@ -61,6 +63,26 @@ export async function updateCampController(
   const input = updateCampSchema.parse(req.body);
   const updated = await updateCamp(getAuth(req), campId, input);
   sendSuccess(res, updated, { message: "Blood camp announcement updated" });
+}
+
+// POST /api/v1/blood-camps/:id/interest — donor marks interest in a camp.
+export async function addCampInterestController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const campId = campIdSchema.parse(req.params.id);
+  const result = await setCampInterest(getAuth(req), campId, true);
+  sendSuccess(res, result, { message: "Camp interest saved" });
+}
+
+// DELETE /api/v1/blood-camps/:id/interest — donor removes camp interest.
+export async function removeCampInterestController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const campId = campIdSchema.parse(req.params.id);
+  const result = await setCampInterest(getAuth(req), campId, false);
+  sendSuccess(res, result, { message: "Camp interest removed" });
 }
 
 // DELETE /api/v1/blood-camps/:id — owner-only camp removal.

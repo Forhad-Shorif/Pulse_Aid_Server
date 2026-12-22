@@ -2,6 +2,7 @@ import { ObjectId, type Filter } from "mongodb";
 
 import {
   bloodCamps,
+  campInterests,
   type BloodCamp,
   type BloodGroup,
   type CampStatus,
@@ -35,8 +36,16 @@ export type BloodCampResponse = {
   endTime: string;
   instructions: string;
   status: CampStatus;
+  interestedCount: number;
+  interested: boolean;
   createdAt: string;
   updatedAt: string;
+};
+
+export type CampInterestResponse = {
+  campId: string;
+  interested: boolean;
+  interestedCount: number;
 };
 
 // Formats an instant as the Bangladesh calendar date key (YYYY-MM-DD).
@@ -63,8 +72,13 @@ function parseEventDate(date: string): Date {
   return parsed;
 }
 
-// Maps a stored camp into the API DTO.
-function toCampResponse(doc: BloodCamp): BloodCampResponse {
+// Maps a stored camp into the API DTO. Interest count defaults to zero for
+// owner/admin views that do not load the attendance ledger.
+function toCampResponse(
+  doc: BloodCamp,
+  interestedCount = 0,
+  interested = false,
+): BloodCampResponse {
   const groups = doc.priorityGroups;
   return {
     id: doc._id.toHexString(),
@@ -79,6 +93,8 @@ function toCampResponse(doc: BloodCamp): BloodCampResponse {
     endTime: doc.endTime,
     instructions: doc.instructions ?? "",
     status: doc.status,
+    interestedCount,
+    interested,
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString(),
   };
@@ -94,8 +110,10 @@ function campNotFound(): AppError {
 }
 
 // Lists published camps for the public donor feed, newest upcoming date first.
+// Signed-in donors also receive their own per-camp interest flag.
 export async function listPublicCamps(
   query: ListPublicCampsQuery,
+  viewerUserId?: string,
 ): Promise<{ items: BloodCampResponse[]; meta: ApiMeta }> {
   const filter: Filter<BloodCamp> = { status: "published" };
   if (query.district) filter.district = query.district;
@@ -117,10 +135,87 @@ export async function listPublicCamps(
     bloodCamps().countDocuments(filter),
   ]);
 
+  const campIds = docs.map((doc) => doc._id);
+  const counts = new Map<string, number>();
+  const viewerInterests = new Set<string>();
+
+  // Two small indexed lookups keep the public list response constant-query
+  // regardless of how many camps are on the page.
+  if (campIds.length > 0) {
+    const countRows = await campInterests()
+      .aggregate<{ _id: ObjectId; count: number }>([
+        { $match: { campId: { $in: campIds } } },
+        { $group: { _id: "$campId", count: { $sum: 1 } } },
+      ])
+      .toArray();
+    for (const row of countRows) {
+      counts.set(row._id.toHexString(), row.count);
+    }
+
+    if (viewerUserId) {
+      const ownRows = await campInterests()
+        .find(
+          { campId: { $in: campIds }, donorUserId: viewerUserId },
+          { projection: { campId: 1 } },
+        )
+        .toArray();
+      for (const row of ownRows) {
+        viewerInterests.add(row.campId.toHexString());
+      }
+    }
+  }
+
   return {
-    items: docs.map(toCampResponse),
+    items: docs.map((doc) => {
+      const id = doc._id.toHexString();
+      return toCampResponse(doc, counts.get(id) ?? 0, viewerInterests.has(id));
+    }),
     meta: { page: query.page, limit: query.limit, total },
   };
+}
+
+// Toggles the signed-in donor's interest in one published camp. POST and DELETE
+// are idempotent so double clicks or retries never duplicate attendance rows.
+export async function setCampInterest(
+  context: AuthContext,
+  campId: string,
+  interested: boolean,
+): Promise<CampInterestResponse> {
+  const camp = await bloodCamps().findOne({
+    _id: new ObjectId(campId),
+    status: "published",
+  });
+  if (!camp) throw campNotFound();
+
+  if (interested) {
+    try {
+      await campInterests().updateOne(
+        { campId: camp._id, donorUserId: context.userId },
+        {
+          $setOnInsert: {
+            _id: new ObjectId(),
+            campId: camp._id,
+            donorUserId: context.userId,
+            createdAt: new Date(),
+          },
+        },
+        { upsert: true },
+      );
+    } catch (error) {
+      // Concurrent upserts can race on the unique index; the row already exists.
+      if ((error as { code?: number }).code !== 11000) throw error;
+    }
+  } else {
+    await campInterests().deleteOne({
+      campId: camp._id,
+      donorUserId: context.userId,
+    });
+  }
+
+  const interestedCount = await campInterests().countDocuments({
+    campId: camp._id,
+  });
+  return { campId, interested, interestedCount };
 }
 
 // Lists the signed-in volunteer's own camps with dashboard tab filters.
@@ -157,7 +252,7 @@ export async function listMyCamps(
   ]);
 
   return {
-    items: docs.map(toCampResponse),
+    items: docs.map((doc) => toCampResponse(doc)),
     meta: { page: query.page, limit: query.limit, total },
   };
 }
