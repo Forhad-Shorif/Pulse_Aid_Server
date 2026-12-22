@@ -2,6 +2,7 @@ import {
   announcements,
   auditLogs,
   bloodCamps,
+  campInterests,
   contactMessages,
   donationRequests,
   donations,
@@ -96,6 +97,11 @@ export async function ensureIndexes(): Promise<void> {
   await bloodCamps().createIndexes([
     { key: { status: 1, eventDate: 1 }, name: "public_schedule" },
     { key: { createdByUserId: 1, createdAt: -1 }, name: "owner_recent" },
+  ]);
+  // One interest per donor per camp; donor history reads newest first.
+  await campInterests().createIndexes([
+    { key: { campId: 1, donorUserId: 1 }, name: "camp_donor_unique", unique: true },
+    { key: { donorUserId: 1, createdAt: -1 }, name: "donor_recent" },
   ]);
 
   // Announcements: public feed filters published + audience, owners read own.

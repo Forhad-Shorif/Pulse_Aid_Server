@@ -176,6 +176,20 @@ export function bloodCamps() {
   return getDb().collection<BloodCamp>("Blood_Camps");
 }
 
+// One donor's attendance interest in a published blood camp. A unique index on
+// `(campId, donorUserId)` keeps repeated clicks idempotent.
+export interface CampInterest {
+  _id: ObjectId;
+  campId: ObjectId;
+  donorUserId: string;
+  createdAt: Date;
+}
+
+// Camp attendance interest lives in `Camp_Interests`.
+export function campInterests() {
+  return getDb().collection<CampInterest>("Camp_Interests");
+}
+
 export const ANNOUNCEMENT_CATEGORIES = [
   "emergency_alert",
   "safety_guideline",
