@@ -1,6 +1,5 @@
 import { ObjectId, type Filter } from "mongodb";
 
-import { getDb } from "../../db/client.js";
 import {
   reports,
   type Report,
@@ -9,8 +8,10 @@ import {
   type ReportTargetType,
 } from "../../db/collections.js";
 import { recordAuditLog } from "../../lib/audit/audit-log.js";
+import { findPage } from "../../lib/db/pagination.js";
 import { AppError } from "../../lib/errors/app-error.js";
 import type { ApiMeta } from "../../lib/http/response.js";
+import { loadUserNames } from "../../lib/users.js";
 import type { AuthContext } from "../../types/auth.js";
 import type {
   CreateReportInput,
@@ -68,36 +69,10 @@ function toReportResponse(doc: Report, reporterName: string): ReportResponse {
   };
 }
 
-// Loads reporter display names for a batch of reports.
-async function loadReporterNames(
-  userIds: string[],
-): Promise<Map<string, string>> {
-  const objectIds = userIds
-    .filter((id) => ObjectId.isValid(id))
-    .map((id) => new ObjectId(id));
-  if (objectIds.length === 0) return new Map();
-
-  const users = await getDb()
-    .collection("user")
-    .find(
-      { _id: { $in: objectIds } },
-      { projection: { _id: 1, name: 1 } },
-    )
-    .toArray();
-  const byId = new Map<string, string>();
-  for (const user of users) {
-    const id =
-      user._id instanceof ObjectId
-        ? user._id.toHexString()
-        : String(user._id);
-    byId.set(id, typeof user.name === "string" ? user.name : "");
-  }
-  return byId;
-}
-
-// Loads one reporter name for a mutation response.
+// Loads one reporter name for a mutation response; list pages batch-load
+// names through the shared user lookup.
 async function loadReporterName(userId: string): Promise<string> {
-  return (await loadReporterNames([userId])).get(userId) ?? "";
+  return (await loadUserNames([userId])).get(userId) ?? "";
 }
 
 // Reporter history: only the caller's own submitted reports.
@@ -106,18 +81,15 @@ export async function listMyReports(
   query: ListReportsQuery,
 ): Promise<{ items: ReportResponse[]; meta: ApiMeta }> {
   const filter: Filter<Report> = { reporterUserId: context.userId };
-  const [docs, total] = await Promise.all([
-    reports()
-      .find(filter)
-      .sort({ createdAt: -1, _id: -1 })
-      .skip((query.page - 1) * query.limit)
-      .limit(query.limit)
-      .toArray(),
-    reports().countDocuments(filter),
-  ]);
+  const { docs, meta } = await findPage(
+    reports(),
+    filter,
+    query,
+    { createdAt: -1, _id: -1 },
+  );
   return {
     items: docs.map((doc) => toReportResponse(doc, context.name)),
-    meta: { page: query.page, limit: query.limit, total },
+    meta,
   };
 }
 
@@ -138,23 +110,20 @@ export async function listReportQueue(
           ],
         };
 
-  const [docs, total] = await Promise.all([
-    reports()
-      .find(filter)
-      .sort({ createdAt: -1, _id: -1 })
-      .skip((query.page - 1) * query.limit)
-      .limit(query.limit)
-      .toArray(),
-    reports().countDocuments(filter),
-  ]);
-  const reporters = await loadReporterNames([
-    ...new Set(docs.map((doc) => doc.reporterUserId)),
-  ]);
+  const { docs, meta } = await findPage(
+    reports(),
+    filter,
+    query,
+    { createdAt: -1, _id: -1 },
+  );
+  const reporters = await loadUserNames(
+    [...new Set(docs.map((doc) => doc.reporterUserId))],
+  );
   return {
     items: docs.map((doc) =>
       toReportResponse(doc, reporters.get(doc.reporterUserId) ?? ""),
     ),
-    meta: { page: query.page, limit: query.limit, total },
+    meta,
   };
 }
 

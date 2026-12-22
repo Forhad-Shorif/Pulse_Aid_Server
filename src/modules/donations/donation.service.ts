@@ -1,4 +1,4 @@
-import { ObjectId, type Filter, type Sort } from "mongodb";
+import { ObjectId, type Filter } from "mongodb";
 
 import { getDb } from "../../db/client.js";
 import {
@@ -8,14 +8,12 @@ import {
   type DonationRequest,
   type DonationStatus,
 } from "../../db/collections.js";
+import { findPage } from "../../lib/db/pagination.js";
+import { toDhakaDateKey } from "../../lib/dates.js";
 import { AppError } from "../../lib/errors/app-error.js";
 import type { ApiMeta } from "../../lib/http/response.js";
 import type { AuthContext } from "../../types/auth.js";
-import {
-  toDhakaDateString,
-  toRequestResponse,
-  type RequestResponse,
-} from "../requests/request.service.js";
+import { toRequestResponse, type RequestResponse } from "../requests/request.service.js";
 import type { ListDonationsQuery } from "./donation.validation.js";
 
 // Dashboard shape for one accepted donation commitment, flattened with the
@@ -53,7 +51,7 @@ function toDonationResponse(
     hospitalName: request?.hospital.name ?? "",
     address: request?.hospital.address ?? "",
     requesterName: request?.requesterNameSnapshot ?? "",
-    donationDate: request ? toDhakaDateString(request.donationDate) : "",
+    donationDate: request ? toDhakaDateKey(request.donationDate) : "",
     donationTime: request?.donationTime ?? "",
     bloodGroup: request?.recipient.bloodGroup ?? "",
     status: toDonationApiStatus(donation.status),
@@ -172,16 +170,12 @@ export async function listMyDonations(
   const filter: Filter<Donation> = { donorUserId: context.userId };
   if (query.status) filter.status = query.status;
 
-  const sort = { createdAt: -1, _id: -1 } as Sort;
-  const [docs, total] = await Promise.all([
-    donations()
-      .find(filter)
-      .sort(sort)
-      .skip((query.page - 1) * query.limit)
-      .limit(query.limit)
-      .toArray(),
-    donations().countDocuments(filter),
-  ]);
+  const { docs, meta } = await findPage(
+    donations(),
+    filter,
+    query,
+    { createdAt: -1, _id: -1 },
+  );
 
   const requestDocs = docs.length
     ? await donationRequests()
@@ -201,7 +195,7 @@ export async function listMyDonations(
 
   return {
     items,
-    meta: { page: query.page, limit: query.limit, total },
+    meta,
   };
 }
 

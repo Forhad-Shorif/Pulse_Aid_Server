@@ -1,6 +1,5 @@
 import { ObjectId, type Filter } from "mongodb";
 
-import { getDb } from "../../db/client.js";
 import {
   messageThreads,
   messages,
@@ -9,17 +8,20 @@ import {
   type ThreadCategory,
   type ThreadStatus,
 } from "../../db/collections.js";
+import { findPage } from "../../lib/db/pagination.js";
 import { AppError } from "../../lib/errors/app-error.js";
 import type { ApiMeta } from "../../lib/http/response.js";
+import {
+  loadActiveUserIdsByRole,
+  loadUserIdentities,
+  type UserIdentity,
+} from "../../lib/users.js";
 import type { AuthContext } from "../../types/auth.js";
 import type {
   CreateThreadInput,
   ListThreadsQuery,
   SendMessageInput,
 } from "./messages.validation.js";
-
-// Safe participant identity used to label messages without exposing emails.
-type Identity = { name: string; role: string };
 
 // API shape for one message inside a thread.
 export type MessageResponse = {
@@ -55,54 +57,32 @@ function threadNotFound(): AppError {
   );
 }
 
-// Loads display identities for message senders in one batch.
-async function loadIdentities(userIds: string[]): Promise<Map<string, Identity>> {
-  const objectIds = userIds
-    .filter((id) => ObjectId.isValid(id))
-    .map((id) => new ObjectId(id));
-  if (objectIds.length === 0) return new Map();
-
-  const users = await getDb()
-    .collection("user")
-    .find(
-      { _id: { $in: objectIds } },
-      { projection: { _id: 1, name: 1, role: 1 } },
-    )
-    .toArray();
-  const byId = new Map<string, Identity>();
-  for (const user of users) {
-    const id =
-      user._id instanceof ObjectId
-        ? user._id.toHexString()
-        : String(user._id);
-    byId.set(id, {
-      name: typeof user.name === "string" ? user.name : "",
-      role: typeof user.role === "string" ? user.role : "donors",
-    });
-  }
-  return byId;
+// Finds a non-deleted thread the caller participates in; missing and foreign
+// threads both map to the shared 404.
+async function findParticipantThread(
+  context: AuthContext,
+  threadId: string,
+): Promise<MessageThread> {
+  const thread = await messageThreads().findOne({
+    _id: new ObjectId(threadId),
+    participantIds: context.userId,
+    deletedAt: null,
+  });
+  if (!thread) throw threadNotFound();
+  return thread;
 }
 
 // Finds active user ids for a routing policy. Donor messages reach every
 // active volunteer; volunteer escalations reach every active admin.
 async function loadRecipientIds(policy: "volunteer_desk" | "admin") {
   const role = policy === "admin" ? "admin" : "volunteers";
-  const users = await getDb()
-    .collection("user")
-    .find(
-      { role, status: "active" },
-      { projection: { _id: 1 } },
-    )
-    .toArray();
-  return users.map((user) =>
-    user._id instanceof ObjectId ? user._id.toHexString() : String(user._id),
-  );
+  return loadActiveUserIdsByRole(role);
 }
 
 // Maps one message to the safe DTO and marks own messages deletable.
 function toMessageResponse(
   doc: Message,
-  identities: Map<string, Identity>,
+  identities: Map<string, UserIdentity>,
   currentUserId: string,
 ): MessageResponse {
   const identity = identities.get(doc.senderUserId);
@@ -125,7 +105,7 @@ function toMessageResponse(
 // participants, so the inbox badge reflects who the user is talking to.
 function resolveCounterpartRole(
   participantIds: string[],
-  identities: Map<string, Identity>,
+  identities: Map<string, UserIdentity>,
   currentUserId: string,
   currentUserRole: string,
 ): string {
@@ -144,7 +124,7 @@ function resolveCounterpartRole(
 function toThreadResponse(
   thread: MessageThread,
   threadMessages: Message[],
-  identities: Map<string, Identity>,
+  identities: Map<string, UserIdentity>,
   currentUserId: string,
   currentUserRole: string,
 ): ThreadResponse {
@@ -196,15 +176,12 @@ async function listThreadsByFilter(
   currentUserId: string,
   currentUserRole: string,
 ): Promise<{ items: ThreadResponse[]; meta: ApiMeta }> {
-  const [threads, total] = await Promise.all([
-    messageThreads()
-      .find(filter)
-      .sort({ lastMessageAt: -1, _id: -1 })
-      .skip((query.page - 1) * query.limit)
-      .limit(query.limit)
-      .toArray(),
-    messageThreads().countDocuments(filter),
-  ]);
+  const { docs: threads, meta } = await findPage(
+    messageThreads(),
+    filter,
+    query,
+    { lastMessageAt: -1, _id: -1 },
+  );
 
   const messagesByThread = await loadThreadMessages(
     threads.map((thread) => thread._id),
@@ -217,7 +194,7 @@ async function listThreadsByFilter(
         .map((message) => message.senderUserId),
     ]),
   ];
-  const identities = await loadIdentities(identityIds);
+  const identities = await loadUserIdentities(identityIds);
 
   return {
     items: threads.map((thread) =>
@@ -229,7 +206,7 @@ async function listThreadsByFilter(
         currentUserRole,
       ),
     ),
-    meta: { page: query.page, limit: query.limit, total },
+    meta,
   };
 }
 
@@ -275,16 +252,11 @@ export async function getThread(
   context: AuthContext,
   threadId: string,
 ): Promise<ThreadResponse> {
-  const thread = await messageThreads().findOne({
-    _id: new ObjectId(threadId),
-    participantIds: context.userId,
-    deletedAt: null,
-  });
-  if (!thread) throw threadNotFound();
+  const thread = await findParticipantThread(context, threadId);
 
   const messagesByThread = await loadThreadMessages([thread._id]);
   const threadMessages = messagesByThread.get(thread._id.toHexString()) ?? [];
-  const identities = await loadIdentities([
+  const identities = await loadUserIdentities([
     ...new Set([
       ...thread.participantIds,
       ...threadMessages.map((message) => message.senderUserId),
@@ -305,31 +277,23 @@ export async function listThreadMessages(
   threadId: string,
   query: ListThreadsQuery,
 ): Promise<{ items: MessageResponse[]; meta: ApiMeta }> {
-  const thread = await messageThreads().findOne({
-    _id: new ObjectId(threadId),
-    participantIds: context.userId,
-    deletedAt: null,
-  });
-  if (!thread) throw threadNotFound();
+  const thread = await findParticipantThread(context, threadId);
 
   const filter = { threadId: thread._id, deletedAt: null };
-  const [docs, total] = await Promise.all([
-    messages()
-      .find(filter)
-      .sort({ createdAt: 1, _id: 1 })
-      .skip((query.page - 1) * query.limit)
-      .limit(query.limit)
-      .toArray(),
-    messages().countDocuments(filter),
-  ]);
-  const identities = await loadIdentities([
+  const { docs, meta } = await findPage(
+    messages(),
+    filter,
+    query,
+    { createdAt: 1, _id: 1 },
+  );
+  const identities = await loadUserIdentities([
     ...new Set(docs.map((message) => message.senderUserId)),
   ]);
   return {
     items: docs.map((message) =>
       toMessageResponse(message, identities, context.userId),
     ),
-    meta: { page: query.page, limit: query.limit, total },
+    meta,
   };
 }
 
@@ -394,7 +358,7 @@ export async function createThread(
   await messageThreads().insertOne(thread);
   await messages().insertOne(message);
 
-  const identities = await loadIdentities(participantIds);
+  const identities = await loadUserIdentities(participantIds);
   return toThreadResponse(
     thread,
     [message],
@@ -410,12 +374,7 @@ export async function sendMessage(
   threadId: string,
   input: SendMessageInput,
 ): Promise<MessageResponse> {
-  const thread = await messageThreads().findOne({
-    _id: new ObjectId(threadId),
-    participantIds: context.userId,
-    deletedAt: null,
-  });
-  if (!thread) throw threadNotFound();
+  const thread = await findParticipantThread(context, threadId);
   if (thread.status === "closed") {
     throw new AppError(
       409,
@@ -441,7 +400,7 @@ export async function sendMessage(
     { $set: { lastMessageAt: now, updatedAt: now } },
   );
 
-  const identities = await loadIdentities([context.userId]);
+  const identities = await loadUserIdentities([context.userId]);
   return toMessageResponse(message, identities, context.userId);
 }
 
@@ -450,12 +409,7 @@ export async function closeThread(
   context: AuthContext,
   threadId: string,
 ): Promise<ThreadResponse> {
-  const thread = await messageThreads().findOne({
-    _id: new ObjectId(threadId),
-    participantIds: context.userId,
-    deletedAt: null,
-  });
-  if (!thread) throw threadNotFound();
+  const thread = await findParticipantThread(context, threadId);
 
   if (thread.status !== "closed") {
     const now = new Date();
@@ -469,7 +423,7 @@ export async function closeThread(
 
   const messagesByThread = await loadThreadMessages([thread._id]);
   const threadMessages = messagesByThread.get(thread._id.toHexString()) ?? [];
-  const identities = await loadIdentities([
+  const identities = await loadUserIdentities([
     ...new Set([
       ...thread.participantIds,
       ...threadMessages.map((message) => message.senderUserId),
@@ -493,12 +447,7 @@ export async function deleteMessage(
   threadId: string,
   messageId: string,
 ): Promise<{ id: string; deleted: true }> {
-  const thread = await messageThreads().findOne({
-    _id: new ObjectId(threadId),
-    participantIds: context.userId,
-    deletedAt: null,
-  });
-  if (!thread) throw threadNotFound();
+  const thread = await findParticipantThread(context, threadId);
 
   const now = new Date();
   const deleted = await messages().findOneAndUpdate(
@@ -545,12 +494,7 @@ export async function deleteThread(
   context: AuthContext,
   threadId: string,
 ): Promise<{ id: string; deleted: true }> {
-  const thread = await messageThreads().findOne({
-    _id: new ObjectId(threadId),
-    participantIds: context.userId,
-    deletedAt: null,
-  });
-  if (!thread) throw threadNotFound();
+  const thread = await findParticipantThread(context, threadId);
 
   const now = new Date();
   await Promise.all([

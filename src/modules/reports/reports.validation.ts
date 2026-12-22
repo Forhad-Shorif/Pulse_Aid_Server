@@ -4,6 +4,10 @@ import {
   REPORT_CATEGORIES,
   REPORT_TARGET_TYPES,
 } from "../../db/collections.js";
+import {
+  objectIdSchema,
+  paginationQueryFields,
+} from "../../lib/validation/common.js";
 
 // Donor report form: the UI collects an account reference, an issue summary
 // and details. Canonical target/category fields are accepted too so the API
@@ -33,25 +37,10 @@ export const reviewReportSchema = z.object({
 });
 
 // MongoDB ObjectIds arrive as strings; anything else is an invalid id.
-export const reportIdSchema = z
-  .string()
-  .regex(/^[0-9a-fA-F]{24}$/, "Invalid report id");
-
-const pageParam = z.preprocess(
-  (value) => (value === "" ? undefined : value),
-  z.coerce.number().int().min(1).default(1),
-);
-
-const limitParam = z.preprocess(
-  (value) => (value === "" ? undefined : value),
-  z.coerce.number().int().min(1).max(50).default(20),
-);
+export const reportIdSchema = objectIdSchema("Invalid report id");
 
 // Report history/queue pagination.
-export const listReportsQuerySchema = z.object({
-  page: pageParam,
-  limit: limitParam,
-});
+export const listReportsQuerySchema = z.object(paginationQueryFields(20));
 
 export type CreateReportInput = z.infer<typeof createReportSchema>;
 export type ReviewReportInput = z.infer<typeof reviewReportSchema>;

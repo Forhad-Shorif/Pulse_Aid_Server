@@ -8,6 +8,7 @@ import {
   type ReviewStatus,
 } from "../../db/collections.js";
 import { recordAuditLog } from "../../lib/audit/audit-log.js";
+import { findPage } from "../../lib/db/pagination.js";
 import { AppError } from "../../lib/errors/app-error.js";
 import type { ApiMeta } from "../../lib/http/response.js";
 import type { AuthContext } from "../../types/auth.js";
@@ -96,19 +97,16 @@ export async function listModerationReviews(
   const filter: Filter<Review> = {};
   if (query.status) filter.status = query.status;
 
-  const [docs, total] = await Promise.all([
-    reviews()
-      .find(filter)
-      .sort({ createdAt: -1, _id: -1 })
-      .skip((query.page - 1) * query.limit)
-      .limit(query.limit)
-      .toArray(),
-    reviews().countDocuments(filter),
-  ]);
+  const { docs, meta } = await findPage(
+    reviews(),
+    filter,
+    query,
+    { createdAt: -1, _id: -1 },
+  );
 
   return {
     items: docs.map(toReviewResponse),
-    meta: { page: query.page, limit: query.limit, total },
+    meta,
   };
 }
 

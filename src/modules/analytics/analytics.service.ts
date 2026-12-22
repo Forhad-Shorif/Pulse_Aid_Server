@@ -7,9 +7,8 @@ import {
   type RequestStatus,
 } from "../../db/collections.js";
 import type { AuthContext } from "../../types/auth.js";
+import { DHAKA_TZ, toDhakaDateKey } from "../../lib/dates.js";
 import type { AnalyticsQuery } from "./analytics.validation.js";
-
-const DHAKA_TZ = "Asia/Dhaka";
 
 // Number of buckets shown for each dashboard range selector.
 const RANGE_CONFIG = {
@@ -31,16 +30,6 @@ export type VolunteerAnalyticsResponse = {
   pendingByGroup: { bloodGroup: BloodGroup; count: number }[];
   trend: { label: string; count: number }[];
 };
-
-// Formats an instant as the Bangladesh calendar date key (YYYY-MM-DD).
-function dhakaDateKey(date: Date): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: DHAKA_TZ,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
-}
 
 // Calendar math helper: shifts a YYYY-MM-DD key by whole days.
 function shiftDays(key: string, days: number): string {
@@ -72,7 +61,7 @@ function buildBuckets(range: AnalyticsQuery["range"]): {
   start: Date;
 } {
   const now = new Date();
-  const today = dhakaDateKey(now);
+  const today = toDhakaDateKey(now);
   const count = RANGE_CONFIG[range].count;
 
   if (range === "day") {

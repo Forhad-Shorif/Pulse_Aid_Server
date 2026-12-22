@@ -1,6 +1,11 @@
 import { z } from "zod";
 
 import { CONTACT_MESSAGE_STATUSES } from "../../db/collections.js";
+import {
+  objectIdSchema,
+  optionalQueryEnum,
+  paginationQueryFields,
+} from "../../lib/validation/common.js";
 
 // Email shape matches the frontend contact form so server and UI agree.
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -28,15 +33,8 @@ export const createContactMessageSchema = z.object({
 
 // Review desk query: pagination plus optional moderation status filter.
 export const listContactMessagesQuerySchema = z.object({
-  page: z.preprocess(
-    (value) => (value === "" ? undefined : value),
-    z.coerce.number().int().min(1).default(1),
-  ),
-  limit: z.preprocess(
-    (value) => (value === "" ? undefined : value),
-    z.coerce.number().int().min(1).max(50).default(20),
-  ),
-  status: z.enum(CONTACT_MESSAGE_STATUSES).optional(),
+  ...paginationQueryFields(20),
+  status: optionalQueryEnum(CONTACT_MESSAGE_STATUSES),
 });
 
 // Mark-reviewed body keeps the transition explicit for the UI/API caller.
@@ -45,9 +43,9 @@ export const reviewContactMessageSchema = z.object({
 });
 
 // MongoDB ObjectIds arrive as strings; anything else is an invalid id.
-export const contactMessageIdSchema = z
-  .string()
-  .regex(/^[0-9a-fA-F]{24}$/, "Invalid contact message id");
+export const contactMessageIdSchema = objectIdSchema(
+  "Invalid contact message id",
+);
 
 export type CreateContactMessageInput = z.infer<
   typeof createContactMessageSchema

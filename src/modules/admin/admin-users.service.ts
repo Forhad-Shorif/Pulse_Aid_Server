@@ -10,8 +10,10 @@ import {
   type UserRole,
 } from "../../db/collections.js";
 import { recordAuditLog } from "../../lib/audit/audit-log.js";
+import { findPage } from "../../lib/db/pagination.js";
 import { AppError } from "../../lib/errors/app-error.js";
 import type { ApiMeta } from "../../lib/http/response.js";
+import { escapeRegex } from "../../lib/text.js";
 import type { AuthContext } from "../../types/auth.js";
 import type {
   AdminListUsersQuery,
@@ -57,14 +59,27 @@ function stringField(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-// Escapes search text before using it inside a regular expression.
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 // Shared 404 so missing user ids answer consistently.
 function userNotFound(): AppError {
   return new AppError(404, "USER_NOT_FOUND", "This user account was not found.");
+}
+
+// Reads one auth user document or answers the shared 404.
+async function findUserOrThrow(userId: string): Promise<AuthUserDocument> {
+  const target = await authUsers().findOne({ _id: new ObjectId(userId) });
+  if (!target) throw userNotFound();
+  return target;
+}
+
+// Reads stored role/status with fail-closed defaults for unknown values.
+function readAccountState(user: AuthUserDocument): {
+  status: AccountStatus;
+  role: UserRole;
+} {
+  return {
+    status: isAccountStatus(user.status) ? user.status : "blocked",
+    role: isUserRole(user.role) ? user.role : "donors",
+  };
 }
 
 // Maps a raw user plus optional profile row into the safe admin DTO.
@@ -113,22 +128,19 @@ export async function listAdminUsers(
     filter.$or = [{ name: pattern }, { email: pattern }];
   }
 
-  const [docs, total] = await Promise.all([
-    authUsers()
-      .find(filter)
-      .sort({ createdAt: -1, _id: -1 })
-      .skip((query.page - 1) * query.limit)
-      .limit(query.limit)
-      .toArray(),
-    authUsers().countDocuments(filter),
-  ]);
+  const { docs, meta } = await findPage(
+    authUsers(),
+    filter,
+    query,
+    { createdAt: -1, _id: -1 },
+  );
 
   const profiles = await loadProfiles(docs.map((doc) => doc._id.toHexString()));
   return {
     items: docs.map((doc) =>
       toAdminUserResponse(doc, profiles.get(doc._id.toHexString())),
     ),
-    meta: { page: query.page, limit: query.limit, total },
+    meta,
   };
 }
 
@@ -139,14 +151,10 @@ export async function updateUserStatus(
   userId: string,
   input: UpdateUserStatusInput,
 ): Promise<AdminUserResponse> {
-  const target = await authUsers().findOne({ _id: new ObjectId(userId) });
-  if (!target) throw userNotFound();
+  const target = await findUserOrThrow(userId);
 
   const targetId = target._id.toHexString();
-  const currentStatus: AccountStatus = isAccountStatus(target.status)
-    ? target.status
-    : "blocked";
-  const currentRole: UserRole = isUserRole(target.role) ? target.role : "donors";
+  const { status: currentStatus, role: currentRole } = readAccountState(target);
 
   if (input.status === "blocked") {
     if (targetId === context.userId) {
@@ -199,14 +207,10 @@ export async function updateUserRole(
   userId: string,
   input: UpdateUserRoleInput,
 ): Promise<AdminUserResponse> {
-  const target = await authUsers().findOne({ _id: new ObjectId(userId) });
-  if (!target) throw userNotFound();
+  const target = await findUserOrThrow(userId);
 
   const targetId = target._id.toHexString();
-  const currentStatus: AccountStatus = isAccountStatus(target.status)
-    ? target.status
-    : "blocked";
-  const currentRole: UserRole = isUserRole(target.role) ? target.role : "donors";
+  const { status: currentStatus, role: currentRole } = readAccountState(target);
 
   if (targetId === context.userId && input.role !== "admin") {
     throw new AppError(

@@ -5,9 +5,15 @@ import {
   CAMP_STATUSES,
   type CampStatus,
 } from "../../db/collections.js";
-
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+import {
+  dateStringSchema,
+  emptyToUndefined,
+  objectIdSchema,
+  optionalQueryEnum,
+  optionalQueryText,
+  paginationQueryFields,
+  timeStringSchema,
+} from "../../lib/validation/common.js";
 
 // "all" means every blood group; otherwise an explicit non-empty group list.
 const priorityGroupsSchema = z.union([
@@ -22,12 +28,9 @@ const campFields = {
   upazila: z.string().trim().min(1, "Choose an upazila").max(60),
   venue: z.string().trim().min(2, "Enter the hospital or venue").max(160),
   priorityGroups: priorityGroupsSchema,
-  date: z.string().trim().regex(DATE_PATTERN, "Choose a valid date"),
-  startTime: z
-    .string()
-    .trim()
-    .regex(TIME_PATTERN, "Choose a valid start time"),
-  endTime: z.string().trim().regex(TIME_PATTERN, "Choose a valid end time"),
+  date: dateStringSchema("Choose a valid date"),
+  startTime: timeStringSchema("Choose a valid start time"),
+  endTime: timeStringSchema("Choose a valid end time"),
   instructions: z.string().trim().max(1000).optional().default(""),
 };
 
@@ -60,56 +63,26 @@ export const adminUpdateCampStatusSchema = z.object({
 });
 
 // MongoDB ObjectIds arrive as strings; anything else is an invalid id.
-export const campIdSchema = z
-  .string()
-  .regex(/^[0-9a-fA-F]{24}$/, "Invalid camp id");
-
-const pageParam = z.preprocess(
-  (value) => (value === "" ? undefined : value),
-  z.coerce.number().int().min(1).default(1),
-);
-
-const limitParam = z.preprocess(
-  (value) => (value === "" ? undefined : value),
-  z.coerce.number().int().min(1).max(50).default(12),
-);
-
-const optionalText = (max: number) =>
-  z.preprocess(
-    (value) => (value === "" ? undefined : value),
-    z.string().trim().max(max).optional(),
-  );
-
-const bloodGroupFilter = z.preprocess(
-  (value) => (value === "" ? undefined : value),
-  z.enum(BLOOD_GROUPS).optional(),
-);
+export const campIdSchema = objectIdSchema("Invalid camp id");
 
 // Public published-camp list filters.
 export const listPublicCampsQuerySchema = z.object({
-  district: optionalText(60),
-  upazila: optionalText(60),
-  bloodGroup: bloodGroupFilter,
-  page: pageParam,
-  limit: limitParam,
+  district: optionalQueryText(60),
+  upazila: optionalQueryText(60),
+  bloodGroup: optionalQueryEnum(BLOOD_GROUPS),
+  ...paginationQueryFields(12),
 });
 
 // Owner's camp list; the dashboard tabs send all/upcoming/completed, while
 // explicit stored statuses also work for management views.
 export const listMyCampsQuerySchema = z.object({
   status: z.preprocess(
-    (value) => (value === "" || value === undefined ? undefined : value),
-    z.enum([
-      "draft",
-      "published",
-      "completed",
-      "canceled",
-      "all",
-      "upcoming",
-    ]).default("all"),
+    emptyToUndefined,
+    z
+      .enum(["draft", "published", "completed", "canceled", "all", "upcoming"])
+      .default("all"),
   ),
-  page: pageParam,
-  limit: limitParam,
+  ...paginationQueryFields(12),
 });
 
 export type CreateCampInput = z.infer<typeof createCampSchema>;

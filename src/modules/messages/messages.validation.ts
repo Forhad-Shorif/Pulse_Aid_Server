@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+import {
+  objectIdSchema,
+  paginationQueryFields,
+} from "../../lib/validation/common.js";
+
 // Supported routing policies; the backend maps them to real participant ids.
 export const RECIPIENT_POLICIES = ["volunteer_desk", "admin"] as const;
 
@@ -28,29 +33,12 @@ export const sendMessageSchema = z.object({
 });
 
 // MongoDB ObjectIds arrive as strings; anything else is an invalid id.
-export const threadIdSchema = z
-  .string()
-  .regex(/^[0-9a-fA-F]{24}$/, "Invalid thread id");
+export const threadIdSchema = objectIdSchema("Invalid thread id");
 
-export const messageIdSchema = z
-  .string()
-  .regex(/^[0-9a-fA-F]{24}$/, "Invalid message id");
-
-const pageParam = z.preprocess(
-  (value) => (value === "" ? undefined : value),
-  z.coerce.number().int().min(1).default(1),
-);
-
-const limitParam = z.preprocess(
-  (value) => (value === "" ? undefined : value),
-  z.coerce.number().int().min(1).max(50).default(20),
-);
+export const messageIdSchema = objectIdSchema("Invalid message id");
 
 // Thread list and message-history pagination.
-export const listThreadsQuerySchema = z.object({
-  page: pageParam,
-  limit: limitParam,
-});
+export const listThreadsQuerySchema = z.object(paginationQueryFields(20));
 
 export type CreateThreadInput = z.infer<typeof createThreadSchema>;
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;

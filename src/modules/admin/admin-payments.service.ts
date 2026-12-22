@@ -6,6 +6,7 @@ import {
   type PaymentTransaction,
   type PaymentTransactionStatus,
 } from "../../db/collections.js";
+import { findPage } from "../../lib/db/pagination.js";
 import type { ApiMeta } from "../../lib/http/response.js";
 import type { AdminListPaymentsQuery } from "./admin.validation.js";
 
@@ -50,18 +51,15 @@ export async function listAdminPayments(
   if (query.status) filter.status = query.status;
   if (query.provider) filter.provider = query.provider;
 
-  const [docs, total] = await Promise.all([
-    paymentTransactions()
-      .find(filter)
-      .sort({ createdAt: -1, _id: -1 })
-      .skip((query.page - 1) * query.limit)
-      .limit(query.limit)
-      .toArray(),
-    paymentTransactions().countDocuments(filter),
-  ]);
+  const { docs, meta } = await findPage(
+    paymentTransactions(),
+    filter,
+    query,
+    { createdAt: -1, _id: -1 },
+  );
 
   return {
     items: docs.map(toAdminPaymentResponse),
-    meta: { page: query.page, limit: query.limit, total },
+    meta,
   };
 }

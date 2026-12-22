@@ -6,6 +6,7 @@ import {
   type ContactMessageStatus,
 } from "../../db/collections.js";
 import { AppError } from "../../lib/errors/app-error.js";
+import { findPage } from "../../lib/db/pagination.js";
 import type { ApiMeta } from "../../lib/http/response.js";
 import type { AuthContext } from "../../types/auth.js";
 import type {
@@ -81,19 +82,16 @@ export async function listContactMessages(
   const filter: Filter<ContactMessage> = { deletedAt: null };
   if (query.status) filter.status = query.status;
 
-  const [docs, total] = await Promise.all([
-    contactMessages()
-      .find(filter)
-      .sort({ createdAt: -1, _id: -1 })
-      .skip((query.page - 1) * query.limit)
-      .limit(query.limit)
-      .toArray(),
-    contactMessages().countDocuments(filter),
-  ]);
+  const { docs, meta } = await findPage(
+    contactMessages(),
+    filter,
+    query,
+    { createdAt: -1, _id: -1 },
+  );
 
   return {
     items: docs.map(toContactMessageResponse),
-    meta: { page: query.page, limit: query.limit, total },
+    meta,
   };
 }
 

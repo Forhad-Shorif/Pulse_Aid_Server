@@ -8,6 +8,8 @@ import {
   type CampStatus,
 } from "../../db/collections.js";
 import { recordAuditLog } from "../../lib/audit/audit-log.js";
+import { findPage } from "../../lib/db/pagination.js";
+import { toDhakaDateKey } from "../../lib/dates.js";
 import { AppError } from "../../lib/errors/app-error.js";
 import type { ApiMeta } from "../../lib/http/response.js";
 import type { AuthContext } from "../../types/auth.js";
@@ -19,8 +21,6 @@ import type {
   ListPublicCampsQuery,
   UpdateCampInput,
 } from "./blood-camps.validation.js";
-
-const DHAKA_TZ = "Asia/Dhaka";
 
 // Dashboard/public shape for one blood camp.
 export type BloodCampResponse = {
@@ -48,21 +48,11 @@ export type CampInterestResponse = {
   interestedCount: number;
 };
 
-// Formats an instant as the Bangladesh calendar date key (YYYY-MM-DD).
-function dhakaDateKey(date: Date): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: DHAKA_TZ,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
-}
-
 // Converts a YYYY-MM-DD form date into the Dhaka midnight instant; invalid
 // calendar dates such as 2026-02-31 are rejected instead of rolling over.
 function parseEventDate(date: string): Date {
   const parsed = new Date(`${date}T00:00:00+06:00`);
-  if (Number.isNaN(parsed.getTime()) || dhakaDateKey(parsed) !== date) {
+  if (Number.isNaN(parsed.getTime()) || toDhakaDateKey(parsed) !== date) {
     throw new AppError(
       400,
       "VALIDATION_ERROR",
@@ -88,7 +78,7 @@ function toCampResponse(
     venue: doc.venue,
     priorityGroups: groups,
     targetGroups: groups === "all" ? "All Groups" : groups.join(", "),
-    date: dhakaDateKey(doc.eventDate),
+    date: toDhakaDateKey(doc.eventDate),
     startTime: doc.startTime,
     endTime: doc.endTime,
     instructions: doc.instructions ?? "",
@@ -125,15 +115,12 @@ export async function listPublicCamps(
     ];
   }
 
-  const [docs, total] = await Promise.all([
-    bloodCamps()
-      .find(filter)
-      .sort({ eventDate: 1, _id: 1 })
-      .skip((query.page - 1) * query.limit)
-      .limit(query.limit)
-      .toArray(),
-    bloodCamps().countDocuments(filter),
-  ]);
+  const { docs, meta } = await findPage(
+    bloodCamps(),
+    filter,
+    query,
+    { eventDate: 1, _id: 1 },
+  );
 
   const campIds = docs.map((doc) => doc._id);
   const counts = new Map<string, number>();
@@ -170,7 +157,7 @@ export async function listPublicCamps(
       const id = doc._id.toHexString();
       return toCampResponse(doc, counts.get(id) ?? 0, viewerInterests.has(id));
     }),
-    meta: { page: query.page, limit: query.limit, total },
+    meta,
   };
 }
 
@@ -226,7 +213,7 @@ export async function listMyCamps(
   const filter: Filter<BloodCamp> = { createdByUserId: context.userId };
   const status = query.status as CampStatusFilter;
   const startOfToday = new Date(
-    `${dhakaDateKey(new Date())}T00:00:00+06:00`,
+    `${toDhakaDateKey(new Date())}T00:00:00+06:00`,
   );
 
   if (status === "upcoming") {
@@ -241,19 +228,16 @@ export async function listMyCamps(
     filter.status = status;
   }
 
-  const [docs, total] = await Promise.all([
-    bloodCamps()
-      .find(filter)
-      .sort({ createdAt: -1, _id: -1 })
-      .skip((query.page - 1) * query.limit)
-      .limit(query.limit)
-      .toArray(),
-    bloodCamps().countDocuments(filter),
-  ]);
+  const { docs, meta } = await findPage(
+    bloodCamps(),
+    filter,
+    query,
+    { createdAt: -1, _id: -1 },
+  );
 
   return {
     items: docs.map((doc) => toCampResponse(doc)),
-    meta: { page: query.page, limit: query.limit, total },
+    meta,
   };
 }
 
@@ -264,7 +248,7 @@ export async function createCamp(
   input: CreateCampInput,
 ): Promise<BloodCampResponse> {
   const eventDate = parseEventDate(input.date);
-  if (input.date < dhakaDateKey(new Date())) {
+  if (input.date < toDhakaDateKey(new Date())) {
     throw new AppError(
       400,
       "VALIDATION_ERROR",

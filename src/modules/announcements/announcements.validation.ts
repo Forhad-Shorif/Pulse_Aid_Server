@@ -6,6 +6,10 @@ import {
   ANNOUNCEMENT_PRIORITIES,
   ANNOUNCEMENT_STATUSES,
 } from "../../db/collections.js";
+import {
+  objectIdSchema,
+  paginationQueryFields,
+} from "../../lib/validation/common.js";
 
 const DATE_TIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
@@ -21,7 +25,10 @@ const announcementFields = {
     .min(10, "Write the announcement in at least 10 characters")
     .max(2000),
   audience: z.enum(ANNOUNCEMENT_AUDIENCES),
-  publishAt: z.string().trim().regex(DATE_TIME_PATTERN, "Choose a valid publish time"),
+  publishAt: z
+    .string()
+    .trim()
+    .regex(DATE_TIME_PATTERN, "Choose a valid publish time"),
   expiresAt: z
     .string()
     .trim()
@@ -55,25 +62,12 @@ export const adminUpdateAnnouncementStatusSchema = z.object({
 });
 
 // MongoDB ObjectIds arrive as strings; anything else is an invalid id.
-export const announcementIdSchema = z
-  .string()
-  .regex(/^[0-9a-fA-F]{24}$/, "Invalid announcement id");
-
-const pageParam = z.preprocess(
-  (value) => (value === "" ? undefined : value),
-  z.coerce.number().int().min(1).default(1),
-);
-
-const limitParam = z.preprocess(
-  (value) => (value === "" ? undefined : value),
-  z.coerce.number().int().min(1).max(50).default(20),
-);
+export const announcementIdSchema = objectIdSchema("Invalid announcement id");
 
 // Public notice feed pagination.
-export const listPublicAnnouncementsQuerySchema = z.object({
-  page: pageParam,
-  limit: limitParam,
-});
+export const listPublicAnnouncementsQuerySchema = z.object(
+  paginationQueryFields(20),
+);
 
 export type CreateAnnouncementInput = z.infer<
   typeof createAnnouncementSchema

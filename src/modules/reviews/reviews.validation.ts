@@ -5,6 +5,11 @@ import {
   REVIEW_ROLES,
   REVIEW_STATUSES,
 } from "../../db/collections.js";
+import {
+  objectIdSchema,
+  optionalQueryEnum,
+  paginationQueryFields,
+} from "../../lib/validation/common.js";
 
 // What: validates public review submissions before moderation.
 // Why: home-page reviews are public writes and must be bounded server-side.
@@ -32,15 +37,8 @@ export const createReviewSchema = z.object({
 
 // Admin moderation queue: pagination plus optional status filter.
 export const listModerationReviewsQuerySchema = z.object({
-  page: z.preprocess(
-    (value) => (value === "" ? undefined : value),
-    z.coerce.number().int().min(1).default(1),
-  ),
-  limit: z.preprocess(
-    (value) => (value === "" ? undefined : value),
-    z.coerce.number().int().min(1).max(50).default(20),
-  ),
-  status: z.enum(REVIEW_STATUSES).optional(),
+  ...paginationQueryFields(20),
+  status: optionalQueryEnum(REVIEW_STATUSES),
 });
 
 // Admin moderation decision: only approve or reject pending/other reviews.
@@ -49,9 +47,7 @@ export const moderateReviewSchema = z.object({
 });
 
 // MongoDB ObjectIds arrive as strings; anything else is an invalid id.
-export const reviewIdSchema = z
-  .string()
-  .regex(/^[0-9a-fA-F]{24}$/, "Invalid review id");
+export const reviewIdSchema = objectIdSchema("Invalid review id");
 
 export type CreateReviewInput = z.infer<typeof createReviewSchema>;
 export type ListModerationReviewsQuery = z.infer<
