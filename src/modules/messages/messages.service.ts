@@ -38,6 +38,7 @@ export type ThreadResponse = {
   id: string;
   subject: string;
   category: ThreadCategory;
+  counterpartRole: string;
   status: ThreadStatus;
   lastMessageAt: string;
   createdAt: string;
@@ -120,17 +121,43 @@ function toMessageResponse(
   };
 }
 
+// Resolves the role on the other side of the conversation from real thread
+// participants, so the inbox badge reflects who the user is talking to.
+function resolveCounterpartRole(
+  participantIds: string[],
+  identities: Map<string, Identity>,
+  currentUserId: string,
+  currentUserRole: string,
+): string {
+  let fallback = "";
+  for (const id of participantIds) {
+    if (id === currentUserId) continue;
+    const role = identities.get(id)?.role;
+    if (!role) continue;
+    if (role !== currentUserRole) return role;
+    if (!fallback) fallback = role;
+  }
+  return fallback;
+}
+
 // Builds thread DTOs from threads plus their already-loaded messages.
 function toThreadResponse(
   thread: MessageThread,
   threadMessages: Message[],
   identities: Map<string, Identity>,
   currentUserId: string,
+  currentUserRole: string,
 ): ThreadResponse {
   return {
     id: thread._id.toHexString(),
     subject: thread.subject,
     category: thread.category,
+    counterpartRole: resolveCounterpartRole(
+      thread.participantIds,
+      identities,
+      currentUserId,
+      currentUserRole,
+    ),
     status: thread.status,
     lastMessageAt: thread.lastMessageAt.toISOString(),
     createdAt: thread.createdAt.toISOString(),
@@ -167,6 +194,7 @@ async function listThreadsByFilter(
   filter: Filter<MessageThread>,
   query: ListThreadsQuery,
   currentUserId: string,
+  currentUserRole: string,
 ): Promise<{ items: ThreadResponse[]; meta: ApiMeta }> {
   const [threads, total] = await Promise.all([
     messageThreads()
@@ -181,12 +209,15 @@ async function listThreadsByFilter(
   const messagesByThread = await loadThreadMessages(
     threads.map((thread) => thread._id),
   );
-  const senderIds = [
-    ...new Set(
-      [...messagesByThread.values()].flat().map((message) => message.senderUserId),
-    ),
+  const identityIds = [
+    ...new Set([
+      ...threads.flatMap((thread) => thread.participantIds),
+      ...[...messagesByThread.values()]
+        .flat()
+        .map((message) => message.senderUserId),
+    ]),
   ];
-  const identities = await loadIdentities(senderIds);
+  const identities = await loadIdentities(identityIds);
 
   return {
     items: threads.map((thread) =>
@@ -195,6 +226,7 @@ async function listThreadsByFilter(
         messagesByThread.get(thread._id.toHexString()) ?? [],
         identities,
         currentUserId,
+        currentUserRole,
       ),
     ),
     meta: { page: query.page, limit: query.limit, total },
@@ -210,6 +242,7 @@ export async function listThreads(
     { participantIds: context.userId, deletedAt: null },
     query,
     context.userId,
+    context.role,
   );
 }
 
@@ -233,6 +266,7 @@ export async function listAdminThreads(
     },
     query,
     context.userId,
+    context.role,
   );
 }
 
@@ -251,9 +285,18 @@ export async function getThread(
   const messagesByThread = await loadThreadMessages([thread._id]);
   const threadMessages = messagesByThread.get(thread._id.toHexString()) ?? [];
   const identities = await loadIdentities([
-    ...new Set(threadMessages.map((message) => message.senderUserId)),
+    ...new Set([
+      ...thread.participantIds,
+      ...threadMessages.map((message) => message.senderUserId),
+    ]),
   ]);
-  return toThreadResponse(thread, threadMessages, identities, context.userId);
+  return toThreadResponse(
+    thread,
+    threadMessages,
+    identities,
+    context.userId,
+    context.role,
+  );
 }
 
 // Paginated message history for one participant-only thread.
@@ -351,8 +394,14 @@ export async function createThread(
   await messageThreads().insertOne(thread);
   await messages().insertOne(message);
 
-  const identities = await loadIdentities([context.userId]);
-  return toThreadResponse(thread, [message], identities, context.userId);
+  const identities = await loadIdentities(participantIds);
+  return toThreadResponse(
+    thread,
+    [message],
+    identities,
+    context.userId,
+    context.role,
+  );
 }
 
 // Appends a reply for an existing participant. Closed threads stay read-only.
@@ -421,9 +470,18 @@ export async function closeThread(
   const messagesByThread = await loadThreadMessages([thread._id]);
   const threadMessages = messagesByThread.get(thread._id.toHexString()) ?? [];
   const identities = await loadIdentities([
-    ...new Set(threadMessages.map((message) => message.senderUserId)),
+    ...new Set([
+      ...thread.participantIds,
+      ...threadMessages.map((message) => message.senderUserId),
+    ]),
   ]);
-  return toThreadResponse(thread, threadMessages, identities, context.userId);
+  return toThreadResponse(
+    thread,
+    threadMessages,
+    identities,
+    context.userId,
+    context.role,
+  );
 }
 
 // What: soft-deletes one message for its sender only.
