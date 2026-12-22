@@ -1,7 +1,7 @@
 import { toNodeHandler } from "better-auth/node";
 import cors from "cors";
 import express from "express";
-import helmet from "helmet";
+import helmet, { type HelmetOptions } from "helmet";
 
 import { auth } from "./config/auth.js";
 import { trustedOrigins } from "./config/env.js";
@@ -13,6 +13,12 @@ import { apiRouter } from "./routes/index.js";
 
 const authHandler = toNodeHandler(auth);
 
+// Helmet is callable at runtime, but Vercel's type-check sees its default import
+// as a namespace. One narrow cast keeps Vercel and local type-check in agreement.
+const applyHelmet = helmet as unknown as (
+  options?: Readonly<HelmetOptions>,
+) => express.RequestHandler;
+
 // Creates the Express app; server.ts owns listening and shutdown locally while
 // Vercel can run the default export below as a single serverless function.
 export function createApp() {
@@ -22,7 +28,7 @@ export function createApp() {
   app.set("trust proxy", 1);
 
   // Basic hardening headers for every request.
-  app.use(helmet());
+  app.use(applyHelmet());
 
   // Allow only the configured frontend origins, with cookies for Better Auth sessions.
   app.use(cors({ origin: trustedOrigins, credentials: true }));
