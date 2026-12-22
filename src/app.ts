@@ -62,6 +62,26 @@ export function createApp() {
 
   app.use(express.json({ limit: "1mb" }));
 
+  // Friendly landing response for the deployed backend URL. This keeps the root
+  // useful for humans while all real endpoints continue to live under `/api/v1`.
+  app.get("/", (_req, res) => {
+    sendSuccess(
+      res,
+      {
+        service: "PulseAid API",
+        status: "online",
+        description: "Blood donation platform backend",
+        endpoints: {
+          api: "/api/v1",
+          health: "/health/live",
+          readiness: "/health/ready",
+        },
+        timestamp: new Date().toISOString(),
+      },
+      { message: "PulseAid API is up and running." },
+    );
+  });
+
   // Liveness endpoint for quick manual checks.
   app.get("/health/live", (_req, res) => {
     sendSuccess(res, {
