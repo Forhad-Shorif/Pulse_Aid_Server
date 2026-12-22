@@ -244,6 +244,8 @@ export interface MessageThread {
   lastMessageAt: Date;
   createdAt: Date;
   updatedAt: Date;
+  deletedAt?: Date | null;
+  deletedByUserId?: string | null;
 }
 
 // Individual message inside a thread. `readBy` tracks per-user read state.
@@ -254,6 +256,8 @@ export interface Message {
   body: string;
   readBy: { userId: string; readAt: Date }[];
   createdAt: Date;
+  deletedAt?: Date | null;
+  deletedByUserId?: string | null;
 }
 
 // Threads live in `Message_Threads`; messages live in the Compass `Message`.

@@ -30,6 +30,7 @@ export type MessageResponse = {
   body: string;
   createdAt: string;
   readBy: { userId: string; readAt: string }[];
+  canDelete: boolean;
 };
 
 // API shape for one conversation thread with its message history.
@@ -97,10 +98,11 @@ async function loadRecipientIds(policy: "volunteer_desk" | "admin") {
   );
 }
 
-// Maps one message to the safe DTO.
+// Maps one message to the safe DTO and marks own messages deletable.
 function toMessageResponse(
   doc: Message,
   identities: Map<string, Identity>,
+  currentUserId: string,
 ): MessageResponse {
   const identity = identities.get(doc.senderUserId);
   return {
@@ -114,6 +116,7 @@ function toMessageResponse(
       userId: entry.userId,
       readAt: entry.readAt.toISOString(),
     })),
+    canDelete: doc.senderUserId === currentUserId,
   };
 }
 
@@ -122,6 +125,7 @@ function toThreadResponse(
   thread: MessageThread,
   threadMessages: Message[],
   identities: Map<string, Identity>,
+  currentUserId: string,
 ): ThreadResponse {
   return {
     id: thread._id.toHexString(),
@@ -132,7 +136,7 @@ function toThreadResponse(
     createdAt: thread.createdAt.toISOString(),
     updatedAt: thread.updatedAt.toISOString(),
     messages: threadMessages.map((message) =>
-      toMessageResponse(message, identities),
+      toMessageResponse(message, identities, currentUserId),
     ),
   };
 }
@@ -143,7 +147,7 @@ async function loadThreadMessages(
 ): Promise<Map<string, Message[]>> {
   if (threadIds.length === 0) return new Map();
   const docs = await messages()
-    .find({ threadId: { $in: threadIds } })
+    .find({ threadId: { $in: threadIds }, deletedAt: null })
     .sort({ createdAt: 1, _id: 1 })
     .limit(2000)
     .toArray();
@@ -162,6 +166,7 @@ async function loadThreadMessages(
 async function listThreadsByFilter(
   filter: Filter<MessageThread>,
   query: ListThreadsQuery,
+  currentUserId: string,
 ): Promise<{ items: ThreadResponse[]; meta: ApiMeta }> {
   const [threads, total] = await Promise.all([
     messageThreads()
@@ -189,6 +194,7 @@ async function listThreadsByFilter(
         thread,
         messagesByThread.get(thread._id.toHexString()) ?? [],
         identities,
+        currentUserId,
       ),
     ),
     meta: { page: query.page, limit: query.limit, total },
@@ -200,7 +206,11 @@ export async function listThreads(
   context: AuthContext,
   query: ListThreadsQuery,
 ): Promise<{ items: ThreadResponse[]; meta: ApiMeta }> {
-  return listThreadsByFilter({ participantIds: context.userId }, query);
+  return listThreadsByFilter(
+    { participantIds: context.userId, deletedAt: null },
+    query,
+    context.userId,
+  );
 }
 
 // Admin inbox: only admin-directed/admin-managed threads the admin belongs to.
@@ -219,8 +229,10 @@ export async function listAdminThreads(
     {
       participantIds: context.userId,
       category: { $in: ADMIN_INBOX_CATEGORIES },
+      deletedAt: null,
     },
     query,
+    context.userId,
   );
 }
 
@@ -232,6 +244,7 @@ export async function getThread(
   const thread = await messageThreads().findOne({
     _id: new ObjectId(threadId),
     participantIds: context.userId,
+    deletedAt: null,
   });
   if (!thread) throw threadNotFound();
 
@@ -240,7 +253,7 @@ export async function getThread(
   const identities = await loadIdentities([
     ...new Set(threadMessages.map((message) => message.senderUserId)),
   ]);
-  return toThreadResponse(thread, threadMessages, identities);
+  return toThreadResponse(thread, threadMessages, identities, context.userId);
 }
 
 // Paginated message history for one participant-only thread.
@@ -252,10 +265,11 @@ export async function listThreadMessages(
   const thread = await messageThreads().findOne({
     _id: new ObjectId(threadId),
     participantIds: context.userId,
+    deletedAt: null,
   });
   if (!thread) throw threadNotFound();
 
-  const filter = { threadId: thread._id };
+  const filter = { threadId: thread._id, deletedAt: null };
   const [docs, total] = await Promise.all([
     messages()
       .find(filter)
@@ -269,7 +283,9 @@ export async function listThreadMessages(
     ...new Set(docs.map((message) => message.senderUserId)),
   ]);
   return {
-    items: docs.map((message) => toMessageResponse(message, identities)),
+    items: docs.map((message) =>
+      toMessageResponse(message, identities, context.userId),
+    ),
     meta: { page: query.page, limit: query.limit, total },
   };
 }
@@ -318,6 +334,8 @@ export async function createThread(
     lastMessageAt: now,
     createdAt: now,
     updatedAt: now,
+    deletedAt: null,
+    deletedByUserId: null,
   };
   const message: Message = {
     _id: new ObjectId(),
@@ -326,13 +344,15 @@ export async function createThread(
     body: input.message,
     readBy: [{ userId: context.userId, readAt: now }],
     createdAt: now,
+    deletedAt: null,
+    deletedByUserId: null,
   };
 
   await messageThreads().insertOne(thread);
   await messages().insertOne(message);
 
   const identities = await loadIdentities([context.userId]);
-  return toThreadResponse(thread, [message], identities);
+  return toThreadResponse(thread, [message], identities, context.userId);
 }
 
 // Appends a reply for an existing participant. Closed threads stay read-only.
@@ -344,6 +364,7 @@ export async function sendMessage(
   const thread = await messageThreads().findOne({
     _id: new ObjectId(threadId),
     participantIds: context.userId,
+    deletedAt: null,
   });
   if (!thread) throw threadNotFound();
   if (thread.status === "closed") {
@@ -362,6 +383,8 @@ export async function sendMessage(
     body: input.body,
     readBy: [{ userId: context.userId, readAt: now }],
     createdAt: now,
+    deletedAt: null,
+    deletedByUserId: null,
   };
   await messages().insertOne(message);
   await messageThreads().updateOne(
@@ -370,7 +393,7 @@ export async function sendMessage(
   );
 
   const identities = await loadIdentities([context.userId]);
-  return toMessageResponse(message, identities);
+  return toMessageResponse(message, identities, context.userId);
 }
 
 // Volunteer/admin marks a participant thread reviewed by closing it.
@@ -381,6 +404,7 @@ export async function closeThread(
   const thread = await messageThreads().findOne({
     _id: new ObjectId(threadId),
     participantIds: context.userId,
+    deletedAt: null,
   });
   if (!thread) throw threadNotFound();
 
@@ -399,5 +423,94 @@ export async function closeThread(
   const identities = await loadIdentities([
     ...new Set(threadMessages.map((message) => message.senderUserId)),
   ]);
-  return toThreadResponse(thread, threadMessages, identities);
+  return toThreadResponse(thread, threadMessages, identities, context.userId);
+}
+
+// What: soft-deletes one message for its sender only.
+// Why: Figma gives every participant an own-message delete control.
+// How: verifies participant scope, sender ownership, marks deleted fields and
+// refreshes the thread's latest visible message time.
+export async function deleteMessage(
+  context: AuthContext,
+  threadId: string,
+  messageId: string,
+): Promise<{ id: string; deleted: true }> {
+  const thread = await messageThreads().findOne({
+    _id: new ObjectId(threadId),
+    participantIds: context.userId,
+    deletedAt: null,
+  });
+  if (!thread) throw threadNotFound();
+
+  const now = new Date();
+  const deleted = await messages().findOneAndUpdate(
+    {
+      _id: new ObjectId(messageId),
+      threadId: thread._id,
+      senderUserId: context.userId,
+      deletedAt: null,
+    },
+    { $set: { deletedAt: now, deletedByUserId: context.userId } },
+    { returnDocument: "after" },
+  );
+  if (!deleted) {
+    throw new AppError(
+      404,
+      "MESSAGE_NOT_FOUND",
+      "This message is no longer available.",
+    );
+  }
+
+  const latest = await messages()
+    .find({ threadId: thread._id, deletedAt: null })
+    .sort({ createdAt: -1, _id: -1 })
+    .limit(1)
+    .next();
+  await messageThreads().updateOne(
+    { _id: thread._id },
+    {
+      $set: {
+        lastMessageAt: latest ? latest.createdAt : thread.createdAt,
+        updatedAt: now,
+      },
+    },
+  );
+
+  return { id: messageId, deleted: true };
+}
+
+// What: soft-deletes an entire conversation and every message in it.
+// Why: Figma's conversation-level Delete removes all messages for the user.
+// How: verifies participant scope, then marks the thread and its messages
+// deleted so lists, reads and reply checks all ignore it.
+export async function deleteThread(
+  context: AuthContext,
+  threadId: string,
+): Promise<{ id: string; deleted: true }> {
+  const thread = await messageThreads().findOne({
+    _id: new ObjectId(threadId),
+    participantIds: context.userId,
+    deletedAt: null,
+  });
+  if (!thread) throw threadNotFound();
+
+  const now = new Date();
+  await Promise.all([
+    messageThreads().updateOne(
+      { _id: thread._id, deletedAt: null },
+      {
+        $set: {
+          deletedAt: now,
+          deletedByUserId: context.userId,
+          updatedAt: now,
+        },
+      },
+    ),
+    messages().updateMany(
+      { threadId: thread._id, deletedAt: null },
+      { $set: { deletedAt: now, deletedByUserId: context.userId } },
+    ),
+  ]);
+
+  return { id: threadId, deleted: true };
 }
