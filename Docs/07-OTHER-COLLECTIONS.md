@@ -344,4 +344,13 @@ Stitch export-এ chatbot UI আছে। Current approved behaviour অনু�
 
 Backend implementation-এর source of truth: `01-CHATBOT-ARCHITECTURE.md` থেকে `09-CHATBOT-IMPLEMENTATION-AND-TEST-GUIDE.md`। এই module-এর জন্য provider-agnostic adapter, public rate-limited endpoint ও medical safety policy নির্ধারিত। Provider নির্বাচন আলাদা approval ছাড়া নয়।
 
+## 15. Implemented shared collections (contact, reviews, camp interests, soft delete)
+
+| Collection | Purpose | Key rules |
+|---|---|---|
+| `contactMessages` | Home-page contact form queue | Public `POST /contact-messages` (rate limited 5/10min); volunteer/admin list/review/soft delete; `status: new/reviewed`, `deletedAt/deletedByUserId` |
+| `reviews` | Moderated community reviews | Public `POST /reviews` (pending, rate limited); public `GET /reviews` returns approved only; admin moderation via `/admin/reviews` with audit log |
+| `Camp_Interests` | Donor interest in published camps | Unique `(campId, donorUserId)`; public list includes count + viewer flag; donor `POST/DELETE /blood-camps/:id/interest` idempotent |
+| `Message_Threads` / `Message` | Conversation + messages | Optional `deletedAt/deletedByUserId`; own-message sender-only delete; thread delete soft-deletes thread + messages; DTO `canDelete` computed server-side |
+
 **পরের ফাইল:** `08-BACKEND-MASTER-GUIDE.md`।
