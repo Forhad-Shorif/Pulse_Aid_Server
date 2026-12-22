@@ -1,6 +1,5 @@
 import { ObjectId, type Filter } from "mongodb";
 
-import { getDb } from "../../db/client.js";
 import {
   announcements,
   type Announcement,
@@ -10,8 +9,10 @@ import {
   type AnnouncementStatus,
 } from "../../db/collections.js";
 import { recordAuditLog } from "../../lib/audit/audit-log.js";
+import { findPage } from "../../lib/db/pagination.js";
 import { AppError } from "../../lib/errors/app-error.js";
 import type { ApiMeta } from "../../lib/http/response.js";
+import { loadUserNames } from "../../lib/users.js";
 import type { AuthContext } from "../../types/auth.js";
 import type {
   AdminUpdateAnnouncementStatusInput,
@@ -67,34 +68,10 @@ function toAnnouncementResponse(
   };
 }
 
-// Loads author display names for a batch of notices without exposing emails.
-async function loadAuthorNames(userIds: string[]): Promise<Map<string, string>> {
-  const objectIds = userIds
-    .filter((id) => ObjectId.isValid(id))
-    .map((id) => new ObjectId(id));
-  if (objectIds.length === 0) return new Map();
-
-  const users = await getDb()
-    .collection("user")
-    .find(
-      { _id: { $in: objectIds } },
-      { projection: { _id: 1, name: 1 } },
-    )
-    .toArray();
-  const byId = new Map<string, string>();
-  for (const user of users) {
-    const id =
-      user._id instanceof ObjectId
-        ? user._id.toHexString()
-        : String(user._id);
-    byId.set(id, typeof user.name === "string" ? user.name : "");
-  }
-  return byId;
-}
-
-// Loads one author name for a mutation response.
+// Loads one author name for a mutation response; batch loading runs in a
+// single user query so list pages never issue per-row lookups.
 async function loadAuthorName(userId: string): Promise<string> {
-  return (await loadAuthorNames([userId])).get(userId) ?? "";
+  return (await loadUserNames([userId])).get(userId) ?? "";
 }
 
 // Shared 404 so missing and foreign notices answer identically.
@@ -118,24 +95,21 @@ export async function listPublicAnnouncements(
     $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }],
   };
 
-  const [docs, total] = await Promise.all([
-    announcements()
-      .find(filter)
-      .sort({ publishAt: -1, _id: -1 })
-      .skip((query.page - 1) * query.limit)
-      .limit(query.limit)
-      .toArray(),
-    announcements().countDocuments(filter),
-  ]);
+  const { docs, meta } = await findPage(
+    announcements(),
+    filter,
+    query,
+    { publishAt: -1, _id: -1 },
+  );
 
-  const authors = await loadAuthorNames([
-    ...new Set(docs.map((doc) => doc.createdByUserId)),
-  ]);
+  const authors = await loadUserNames(
+    [...new Set(docs.map((doc) => doc.createdByUserId))],
+  );
   return {
     items: docs.map((doc) =>
       toAnnouncementResponse(doc, authors.get(doc.createdByUserId) ?? ""),
     ),
-    meta: { page: query.page, limit: query.limit, total },
+    meta,
   };
 }
 

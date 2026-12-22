@@ -1,6 +1,5 @@
-import { ObjectId, type Filter, type Sort } from "mongodb";
+import { ObjectId, type Filter } from "mongodb";
 
-import { getDb } from "../../db/client.js";
 import {
   donorAvailability,
   type AvailabilityStatus,
@@ -8,8 +7,10 @@ import {
   type DonorAvailability,
 } from "../../db/collections.js";
 import { COMPATIBLE_DONOR_GROUPS } from "../../lib/blood-compatibility.js";
+import { findPage } from "../../lib/db/pagination.js";
 import { AppError } from "../../lib/errors/app-error.js";
 import type { ApiMeta } from "../../lib/http/response.js";
+import { loadActiveDonor, loadActiveDonors } from "../../lib/users.js";
 import type { AuthContext } from "../../types/auth.js";
 import type {
   CreateAvailabilityInput,
@@ -79,41 +80,6 @@ function toAvailabilityResponse(doc: DonorAvailability): AvailabilityResponse {
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString(),
   };
-}
-
-// Reads the donor's display name from the Better Auth user collection so
-// public posts never keep a stale duplicate copy.
-async function loadActiveDonorName(userId: string): Promise<string | null> {
-  if (!ObjectId.isValid(userId)) return null;
-  const donor = await getDb()
-    .collection("user")
-    .findOne(
-      { _id: new ObjectId(userId), role: "donors", status: "active" },
-      { projection: { name: 1 } },
-    );
-  if (!donor) return null;
-  return typeof donor.name === "string" ? donor.name : "";
-}
-
-// Loads every active donor account once for public list queries, so posts
-// from blocked or removed accounts are excluded before pagination/counting.
-async function loadActiveDonors(): Promise<Map<string, string>> {
-  const donors = await getDb()
-    .collection("user")
-    .find(
-      { role: "donors", status: "active" },
-      { projection: { _id: 1, name: 1 } },
-    )
-    .toArray();
-  const byId = new Map<string, string>();
-  for (const donor of donors) {
-    const id =
-      donor._id instanceof ObjectId
-        ? donor._id.toHexString()
-        : String(donor._id);
-    byId.set(id, typeof donor.name === "string" ? donor.name : "");
-  }
-  return byId;
 }
 
 // Builds the public DTO from a post that already passed active + consent checks.
@@ -231,12 +197,12 @@ export async function listPublicAvailability(
 ): Promise<{ items: PublicAvailabilityResponse[]; meta: ApiMeta }> {
   const activeDonors = await loadActiveDonors();
   const activeIds = [...activeDonors.keys()];
-  const meta: ApiMeta = {
-    page: query.page,
-    limit: query.limit,
-    total: 0,
-  };
-  if (activeIds.length === 0) return { items: [], meta };
+  if (activeIds.length === 0) {
+    return {
+      items: [],
+      meta: { page: query.page, limit: query.limit, total: 0 },
+    };
+  }
 
   const filter: Filter<DonorAvailability> = {
     status: "active",
@@ -252,21 +218,19 @@ export async function listPublicAvailability(
   if (query.district) filter.district = query.district;
   if (query.upazila) filter.upazila = query.upazila;
 
-  const sort = { createdAt: -1, _id: -1 } as Sort;
-  const [docs, total] = await Promise.all([
-    donorAvailability()
-      .find(filter)
-      .sort(sort)
-      .skip((query.page - 1) * query.limit)
-      .limit(query.limit)
-      .toArray(),
-    donorAvailability().countDocuments(filter),
-  ]);
+  // One page of public posts plus total; donor names come from the active
+  // account map so blocked/deleted accounts drop out of the directory.
+  const { docs, meta } = await findPage(
+    donorAvailability(),
+    filter,
+    query,
+    { createdAt: -1, _id: -1 },
+  );
 
   const items = docs.map((doc) =>
-    toPublicAvailabilityResponse(doc, activeDonors.get(doc.donorUserId) ?? ""),
+    toPublicAvailabilityResponse(doc, activeDonors.get(doc.donorUserId)?.name ?? ""),
   );
-  return { items, meta: { ...meta, total } };
+  return { items, meta };
 }
 
 // Public detail: same active + consent + active-donor checks as the list, so
@@ -281,7 +245,7 @@ export async function getPublicAvailability(
   });
   if (!doc) throw availabilityNotFound();
 
-  const donorName = await loadActiveDonorName(doc.donorUserId);
-  if (donorName === null) throw availabilityNotFound();
-  return toPublicAvailabilityResponse(doc, donorName);
+  const donor = await loadActiveDonor(doc.donorUserId);
+  if (!donor) throw availabilityNotFound();
+  return toPublicAvailabilityResponse(doc, donor.name);
 }

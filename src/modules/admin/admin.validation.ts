@@ -6,43 +6,23 @@ import {
   PAYMENT_TRANSACTION_STATUSES,
   USER_ROLES,
 } from "../../db/collections.js";
+import {
+  objectIdSchema,
+  optionalQueryEnum,
+  optionalQueryText,
+  paginationQueryFields,
+} from "../../lib/validation/common.js";
 
 // MongoDB ObjectIds arrive as strings; anything else is an invalid id.
-export const userIdSchema = z
-  .string()
-  .regex(/^[0-9a-fA-F]{24}$/, "Invalid user id");
-
-const pageParam = z.preprocess(
-  (value) => (value === "" ? undefined : value),
-  z.coerce.number().int().min(1).default(1),
-);
-
-const limitParam = (fallback: number) =>
-  z.preprocess(
-    (value) => (value === "" || value === undefined ? undefined : value),
-    z.coerce.number().int().min(1).max(50).default(fallback),
-  );
-
-const optionalText = (max: number) =>
-  z.preprocess(
-    (value) => (value === "" || value === null ? undefined : value),
-    z.string().trim().max(max).optional(),
-  );
-
-const optionalEnum = <T extends readonly [string, ...string[]]>(values: T) =>
-  z.preprocess(
-    (value) => (value === "" || value === null ? undefined : value),
-    z.enum(values).optional(),
-  );
+export const userIdSchema = objectIdSchema("Invalid user id");
 
 // Admin user list allow-list: status, backend role value, name/email search
 // and bounded pagination only.
 export const adminListUsersQuerySchema = z.object({
-  status: optionalEnum(ACCOUNT_STATUSES),
-  role: optionalEnum(USER_ROLES),
-  search: optionalText(80),
-  page: pageParam,
-  limit: limitParam(8),
+  status: optionalQueryEnum(ACCOUNT_STATUSES),
+  role: optionalQueryEnum(USER_ROLES),
+  search: optionalQueryText(80),
+  ...paginationQueryFields(8),
 });
 
 // Block/unblock status body.
@@ -57,18 +37,16 @@ export const updateUserRoleSchema = z.object({
 
 // Safe payment operational list filters; no arbitrary field/sort input.
 export const adminListPaymentsQuerySchema = z.object({
-  status: optionalEnum(PAYMENT_TRANSACTION_STATUSES),
-  provider: optionalEnum(PAYMENT_PROVIDERS),
-  page: pageParam,
-  limit: limitParam(20),
+  status: optionalQueryEnum(PAYMENT_TRANSACTION_STATUSES),
+  provider: optionalQueryEnum(PAYMENT_PROVIDERS),
+  ...paginationQueryFields(20),
 });
 
 // Audit log reader filters.
 export const adminListAuditLogsQuerySchema = z.object({
-  action: optionalText(80),
-  targetType: optionalText(50),
-  page: pageParam,
-  limit: limitParam(20),
+  action: optionalQueryText(80),
+  targetType: optionalQueryText(50),
+  ...paginationQueryFields(20),
 });
 
 export type AdminListUsersQuery = z.infer<typeof adminListUsersQuerySchema>;

@@ -1,6 +1,7 @@
 import type { Filter } from "mongodb";
 
 import { auditLogs, type AuditLog } from "../../db/collections.js";
+import { findPage } from "../../lib/db/pagination.js";
 import type { ApiMeta } from "../../lib/http/response.js";
 import type { AdminListAuditLogsQuery } from "./admin.validation.js";
 
@@ -39,18 +40,15 @@ export async function listAdminAuditLogs(
   if (query.action) filter.action = query.action;
   if (query.targetType) filter.targetType = query.targetType;
 
-  const [docs, total] = await Promise.all([
-    auditLogs()
-      .find(filter)
-      .sort({ createdAt: -1, _id: -1 })
-      .skip((query.page - 1) * query.limit)
-      .limit(query.limit)
-      .toArray(),
-    auditLogs().countDocuments(filter),
-  ]);
+  const { docs, meta } = await findPage(
+    auditLogs(),
+    filter,
+    query,
+    { createdAt: -1, _id: -1 },
+  );
 
   return {
     items: docs.map(toAdminAuditLogResponse),
-    meta: { page: query.page, limit: query.limit, total },
+    meta,
   };
 }

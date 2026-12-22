@@ -1,6 +1,13 @@
 import { z } from "zod";
 
 import { AVAILABILITY_STATUSES, BLOOD_GROUPS } from "../../db/collections.js";
+import {
+  objectIdSchema,
+  optionalQueryBoolean,
+  optionalQueryEnum,
+  optionalQueryText,
+  paginationQueryFields,
+} from "../../lib/validation/common.js";
 
 const PHONE_PATTERN = /^[+\d][\d\s-]{5,19}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -56,47 +63,16 @@ export const updateAvailabilitySchema = z
   });
 
 // MongoDB ObjectIds arrive as strings; anything else is an invalid id.
-export const availabilityIdSchema = z
-  .string()
-  .regex(/^[0-9a-fA-F]{24}$/, "Invalid availability id");
-
-const pageParam = z.preprocess(
-  (value) => (value === "" ? undefined : value),
-  z.coerce.number().int().min(1).default(1),
-);
-
-const limitParam = z.preprocess(
-  (value) => (value === "" ? undefined : value),
-  z.coerce.number().int().min(1).max(50).default(12),
-);
-
-const bloodGroupFilter = z.preprocess(
-  (value) => (value === "" ? undefined : value),
-  z.enum(BLOOD_GROUPS).optional(),
-);
-
-const textFilter = (max: number) =>
-  z.preprocess(
-    (value) => (value === "" ? undefined : value),
-    z.string().trim().max(max).optional(),
-  );
-
-const booleanFlag = z.preprocess((value) => {
-  if (value === "" || value === undefined || value === null) return undefined;
-  if (value === true || value === "true" || value === "1") return true;
-  if (value === false || value === "false" || value === "0") return false;
-  return value;
-}, z.boolean().optional());
+export const availabilityIdSchema = objectIdSchema("Invalid availability id");
 
 // Public live availability filters; active status and contact consent are
 // always enforced server-side, never taken from the client.
 export const listPublicAvailabilityQuerySchema = z.object({
-  bloodGroup: bloodGroupFilter,
-  district: textFilter(60),
-  upazila: textFilter(60),
-  includeCompatible: booleanFlag,
-  page: pageParam,
-  limit: limitParam,
+  bloodGroup: optionalQueryEnum(BLOOD_GROUPS),
+  district: optionalQueryText(60),
+  upazila: optionalQueryText(60),
+  includeCompatible: optionalQueryBoolean(),
+  ...paginationQueryFields(12),
 });
 
 export type CreateAvailabilityInput = z.infer<

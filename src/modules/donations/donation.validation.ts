@@ -1,33 +1,19 @@
 import { z } from "zod";
 
 import { DONATION_STATUSES } from "../../db/collections.js";
+import {
+  objectIdSchema,
+  paginationQueryFields,
+  underscoreStatusQuery,
+} from "../../lib/validation/common.js";
 
 // MongoDB ObjectIds arrive as strings; anything else is an invalid id.
-export const donationIdSchema = z
-  .string()
-  .regex(/^[0-9a-fA-F]{24}$/, "Invalid donation id");
-
-// Dashboard tabs send `in_progress` while the database stores `inprogress`.
-const statusFilter = z.preprocess((value) => {
-  if (value === "" || value === undefined || value === null) return undefined;
-  return typeof value === "string" ? value.replace(/_/g, "") : value;
-}, z.enum(DONATION_STATUSES).optional());
-
-const pageParam = z.preprocess(
-  (value) => (value === "" ? undefined : value),
-  z.coerce.number().int().min(1).default(1),
-);
-
-const limitParam = z.preprocess(
-  (value) => (value === "" ? undefined : value),
-  z.coerce.number().int().min(1).max(50).default(8),
-);
+export const donationIdSchema = objectIdSchema("Invalid donation id");
 
 // Own donation history filters.
 export const listDonationsQuerySchema = z.object({
-  status: statusFilter,
-  page: pageParam,
-  limit: limitParam,
+  status: underscoreStatusQuery(DONATION_STATUSES),
+  ...paginationQueryFields(8),
 });
 
 // The `/status` alias only accepts a cancel request; completion is reserved for

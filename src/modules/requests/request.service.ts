@@ -9,8 +9,12 @@ import {
   type RequestStatus,
 } from "../../db/collections.js";
 import { recordAuditLog } from "../../lib/audit/audit-log.js";
+import { findPage } from "../../lib/db/pagination.js";
+import { toDhakaDateKey } from "../../lib/dates.js";
 import { AppError } from "../../lib/errors/app-error.js";
 import type { ApiMeta } from "../../lib/http/response.js";
+import { escapeRegex } from "../../lib/text.js";
+import { loadUserIdentities } from "../../lib/users.js";
 import type { AuthContext } from "../../types/auth.js";
 import type {
   AdminUpdateRequestInput,
@@ -19,8 +23,6 @@ import type {
   UpdateRequestInput,
   UpdateRequestStatusInput,
 } from "./request.validation.js";
-
-const DHAKA_TZ = "Asia/Dhaka";
 
 // API shape for a request. Flattened so the dashboard and public directory can
 // render it directly without knowing the stored nested structure.
@@ -50,16 +52,6 @@ function toApiStatus(status: RequestStatus): string {
   return status === "inprogress" ? "in_progress" : status;
 }
 
-// Formats a stored instant as the Bangladesh calendar date the user entered.
-export function toDhakaDateString(date: Date): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: DHAKA_TZ,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
-}
-
 // Combines date-only and `HH:mm` into the UTC instant of that Dhaka local time.
 function toDonationDate(date: string, time: string): Date {
   const combined = new Date(`${date}T${time}:00+06:00`);
@@ -75,7 +67,7 @@ function toDonationDate(date: string, time: string): Date {
 
 // Rejects past dates using the Dhaka calendar, matching the form's `min` date.
 function assertNotPast(date: string): void {
-  const today = toDhakaDateString(new Date());
+  const today = toDhakaDateKey(new Date());
   if (date < today) {
     throw new AppError(
       400,
@@ -85,11 +77,6 @@ function assertNotPast(date: string): void {
   }
 }
 
-// Escapes user search text before it is used inside a regular expression.
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 // Reads the accepted donor's safe identity from the Better Auth user record.
 // Requester/donor snapshots never duplicate this data.
 async function loadDonorIdentity(userId: string | null): Promise<{
@@ -97,20 +84,13 @@ async function loadDonorIdentity(userId: string | null): Promise<{
   email: string;
   phone: string;
 } | null> {
-  if (!userId || !ObjectId.isValid(userId)) return null;
-
-  const user = await getDb()
-    .collection("user")
-    .findOne(
-      { _id: new ObjectId(userId) },
-      { projection: { name: 1, email: 1, phone: 1 } },
-    );
-  if (!user) return null;
-
+  if (!userId) return null;
+  const identity = (await loadUserIdentities([userId])).get(userId);
+  if (!identity) return null;
   return {
-    name: String(user.name ?? ""),
-    email: String(user.email ?? ""),
-    phone: typeof user.phone === "string" ? user.phone : "",
+    name: identity.name,
+    email: identity.email,
+    phone: identity.phone,
   };
 }
 
@@ -134,7 +114,7 @@ export async function toRequestResponse(
     recipientUpazila: doc.recipient.upazila,
     hospitalName: doc.hospital.name,
     fullAddress: doc.hospital.address,
-    donationDate: toDhakaDateString(doc.donationDate),
+    donationDate: toDhakaDateKey(doc.donationDate),
     donationTime: doc.donationTime,
     requestMessage: doc.message,
     status: toApiStatus(doc.status),
@@ -181,7 +161,8 @@ export async function createRequest(
   };
 
   await donationRequests().insertOne(doc);
-  return toRequestResponse(doc, context);}
+  return toRequestResponse(doc, context);
+}
 
 // Lists requests for the public pending directory or for one owner.
 // The owner list may filter by any status; the public list is always pending.
@@ -221,30 +202,25 @@ export async function listRequests(
     filter.$or = clauses;
   }
 
-  const sort = (
+  const sort: Sort =
     options.ownerUserId || options.staff
       ? { createdAt: -1, _id: -1 }
-      : { donationDate: 1, _id: 1 }
-  ) as Sort;
+      : { donationDate: 1, _id: 1 };
 
-  const [docs, total] = await Promise.all([
-    donationRequests()
-      .find(filter as Filter<DonationRequest>)
-      .sort(sort)
-      .skip((query.page - 1) * query.limit)
-      .limit(query.limit)
-      .toArray(),
-    donationRequests().countDocuments(filter as Filter<DonationRequest>),
-  ]);
+  // Public guests and owners get the same pagination contract; the shared
+  // helper keeps skip/limit/count logic identical to every other module.
+  const { docs, meta } = await findPage(
+    donationRequests(),
+    filter as Filter<DonationRequest>,
+    query,
+    sort,
+  );
 
   const items = await Promise.all(
     docs.map((doc) => toRequestResponse(doc, options.viewer)),
   );
 
-  return {
-    items,
-    meta: { page: query.page, limit: query.limit, total },
-  };
+  return { items, meta };
 }
 
 // Loads one non-deleted request. Guests receive the public-safe summary.
@@ -315,7 +291,7 @@ export async function updateRequest(
     set.message = input.requestMessage;
   }
   if (input.donationDate !== undefined || input.donationTime !== undefined) {
-    const nextDate = input.donationDate ?? toDhakaDateString(existing.donationDate);
+    const nextDate = input.donationDate ?? toDhakaDateKey(existing.donationDate);
     const nextTime = input.donationTime ?? existing.donationTime;
     assertNotPast(nextDate);
     set.donationDate = toDonationDate(nextDate, nextTime);
@@ -479,6 +455,96 @@ export async function deleteRequest(
   return { id: existing._id.toHexString() };
 }
 
+// Compares an admin edit against the stored request and returns the Mongo $set
+// plus changed field names used in audit metadata, keeping the two in sync.
+function buildAdminRequestUpdate(
+  existing: DonationRequest,
+  input: AdminUpdateRequestInput,
+): {
+  set: Record<string, unknown>;
+  changedFields: string[];
+  nextStatus: RequestStatus | undefined;
+} {
+  const set: Record<string, unknown> = {};
+  const changedFields: string[] = [];
+
+  const fieldChanges: {
+    key: keyof AdminUpdateRequestInput;
+    path: string;
+    current: unknown;
+  }[] = [
+    {
+      key: "recipientName",
+      path: "recipient.name",
+      current: existing.recipient.name,
+    },
+    {
+      key: "bloodGroup",
+      path: "recipient.bloodGroup",
+      current: existing.recipient.bloodGroup,
+    },
+    {
+      key: "recipientDistrict",
+      path: "recipient.district",
+      current: existing.recipient.district,
+    },
+    {
+      key: "recipientUpazila",
+      path: "recipient.upazila",
+      current: existing.recipient.upazila,
+    },
+    {
+      key: "hospitalName",
+      path: "hospital.name",
+      current: existing.hospital.name,
+    },
+    {
+      key: "fullAddress",
+      path: "hospital.address",
+      current: existing.hospital.address,
+    },
+    {
+      key: "requestMessage",
+      path: "message",
+      current: existing.message,
+    },
+  ];
+
+  for (const field of fieldChanges) {
+    const value = input[field.key];
+    if (value === undefined || value === field.current) continue;
+    set[field.path] = value;
+    changedFields.push(String(field.key));
+  }
+
+  if (input.donationDate !== undefined || input.donationTime !== undefined) {
+    const currentDate = toDhakaDateKey(existing.donationDate);
+    const nextDate = input.donationDate ?? currentDate;
+    const nextTime = input.donationTime ?? existing.donationTime;
+    if (nextDate !== currentDate || nextTime !== existing.donationTime) {
+      assertNotPast(nextDate);
+      set.donationDate = toDonationDate(nextDate, nextTime);
+      set.donationTime = nextTime;
+      if (nextDate !== currentDate) changedFields.push("donationDate");
+      if (nextTime !== existing.donationTime) {
+        changedFields.push("donationTime");
+      }
+    }
+  }
+
+  const nextStatus: RequestStatus | undefined =
+    input.status === "in_progress" ? "inprogress" : input.status;
+  if (nextStatus && nextStatus !== existing.status) {
+    set.status = nextStatus;
+    changedFields.push("status");
+    if (nextStatus === "pending" && existing.acceptedDonorUserId) {
+      set.acceptedDonorUserId = null;
+    }
+  }
+
+  return { set, changedFields, nextStatus };
+}
+
 // Admin request update: allow-listed field edits and status moves recorded in
 // audit metadata without logging personal field values. Terminal done/canceled
 // requests stay closed; active donations follow status changes transactionally.
@@ -513,77 +579,7 @@ export async function adminUpdateRequest(
     );
   }
 
-  const set: Record<string, unknown> = {};
-  const changedFields: string[] = [];
-
-  if (
-    input.recipientName !== undefined &&
-    input.recipientName !== existing.recipient.name
-  ) {
-    set["recipient.name"] = input.recipientName;
-    changedFields.push("recipientName");
-  }
-  if (
-    input.bloodGroup !== undefined &&
-    input.bloodGroup !== existing.recipient.bloodGroup
-  ) {
-    set["recipient.bloodGroup"] = input.bloodGroup;
-    changedFields.push("bloodGroup");
-  }
-  if (
-    input.recipientDistrict !== undefined &&
-    input.recipientDistrict !== existing.recipient.district
-  ) {
-    set["recipient.district"] = input.recipientDistrict;
-    changedFields.push("recipientDistrict");
-  }
-  if (
-    input.recipientUpazila !== undefined &&
-    input.recipientUpazila !== existing.recipient.upazila
-  ) {
-    set["recipient.upazila"] = input.recipientUpazila;
-    changedFields.push("recipientUpazila");
-  }
-  if (
-    input.hospitalName !== undefined &&
-    input.hospitalName !== existing.hospital.name
-  ) {
-    set["hospital.name"] = input.hospitalName;
-    changedFields.push("hospitalName");
-  }
-  if (
-    input.fullAddress !== undefined &&
-    input.fullAddress !== existing.hospital.address
-  ) {
-    set["hospital.address"] = input.fullAddress;
-    changedFields.push("fullAddress");
-  }
-  if (
-    input.requestMessage !== undefined &&
-    input.requestMessage !== existing.message
-  ) {
-    set.message = input.requestMessage;
-    changedFields.push("requestMessage");
-  }
-  if (input.donationDate !== undefined || input.donationTime !== undefined) {
-    const currentDate = toDhakaDateString(existing.donationDate);
-    const nextDate = input.donationDate ?? currentDate;
-    const nextTime = input.donationTime ?? existing.donationTime;
-    if (nextDate !== currentDate || nextTime !== existing.donationTime) {
-      assertNotPast(nextDate);
-      set.donationDate = toDonationDate(nextDate, nextTime);
-      set.donationTime = nextTime;
-      if (nextDate !== currentDate) changedFields.push("donationDate");
-      if (nextTime !== existing.donationTime) changedFields.push("donationTime");
-    }
-  }
-  if (nextStatus && nextStatus !== existing.status) {
-    set.status = nextStatus;
-    changedFields.push("status");
-    if (nextStatus === "pending" && existing.acceptedDonorUserId) {
-      set.acceptedDonorUserId = null;
-    }
-  }
+  const { set, changedFields } = buildAdminRequestUpdate(existing, input);
 
   if (changedFields.length === 0) {
     return toRequestResponse(existing, context);
