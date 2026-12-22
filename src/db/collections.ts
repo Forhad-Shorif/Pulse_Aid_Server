@@ -265,6 +265,60 @@ export function messages() {
   return getDb().collection<Message>("Message");
 }
 
+// What: collection/type for public contact form submissions.
+// Why: volunteer review desk needs a durable moderation queue separate from chat.
+// How: stores trimmed form fields plus review and soft-delete metadata.
+export const CONTACT_MESSAGE_STATUSES = ["new", "reviewed"] as const;
+export type ContactMessageStatus = (typeof CONTACT_MESSAGE_STATUSES)[number];
+
+export interface ContactMessage {
+  _id: ObjectId;
+  name: string;
+  email: string;
+  message: string;
+  status: ContactMessageStatus;
+  reviewedByUserId: string | null;
+  reviewedAt: Date | null;
+  deletedAt: Date | null;
+  deletedByUserId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// Public inquiries live in `contactMessages`.
+export function contactMessages() {
+  return getDb().collection<ContactMessage>("contactMessages");
+}
+
+// What: collection/type for public community reviews.
+// Why: home page must show only admin-approved stories, never raw submissions.
+// How: stores reviewer details, moderation status and audit metadata.
+export const REVIEW_ROLES = ["donor", "recipient", "volunteer", "other"] as const;
+export type ReviewRole = (typeof REVIEW_ROLES)[number];
+
+export const REVIEW_STATUSES = ["pending", "approved", "rejected"] as const;
+export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
+
+export interface Review {
+  _id: ObjectId;
+  name: string;
+  role: ReviewRole;
+  district: string;
+  bloodGroup: BloodGroup;
+  rating: number;
+  review: string;
+  status: ReviewStatus;
+  moderatedByUserId: string | null;
+  moderatedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// Community reviews live in `reviews`.
+export function reviews() {
+  return getDb().collection<Review>("reviews");
+}
+
 export const REPORT_TARGET_TYPES = [
   "user",
   "donationRequest",
