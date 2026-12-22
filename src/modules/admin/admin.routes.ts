@@ -9,6 +9,10 @@ import {
   listAdminThreadsController,
 } from "../messages/messages.controller.js";
 import {
+  listModerationReviewsController,
+  moderateReviewController,
+} from "../reviews/reviews.controller.js";
+import {
   deleteAdminRequestController,
   listAdminRequestsController,
   updateAdminRequestController,
@@ -48,6 +52,10 @@ adminRoutes.patch(
   "/announcements/:id/status",
   updateAdminAnnouncementStatusController,
 );
+
+// Community review moderation stays backend/API-only (no new admin UI page).
+adminRoutes.get("/reviews", listModerationReviewsController);
+adminRoutes.patch("/reviews/:id/status", moderateReviewController);
 
 // Admin-directed inbox, safe payment operations and audit history reads.
 adminRoutes.get("/messages", listAdminThreadsController);

@@ -2,6 +2,7 @@ import {
   announcements,
   auditLogs,
   bloodCamps,
+  contactMessages,
   donationRequests,
   donations,
   donorAvailability,
@@ -10,6 +11,7 @@ import {
   messages,
   paymentTransactions,
   reports,
+  reviews,
   userProfiles,
 } from "./collections.js";
 
@@ -108,6 +110,16 @@ export async function ensureIndexes(): Promise<void> {
   ]);
   await messages().createIndexes([
     { key: { threadId: 1, createdAt: 1 }, name: "thread_history" },
+  ]);
+
+  // Public contact inquiries and community reviews feed their review queues.
+  await contactMessages().createIndexes([
+    { key: { status: 1, createdAt: -1 }, name: "status_recent" },
+    { key: { createdAt: -1, _id: -1 }, name: "created_recent" },
+  ]);
+  await reviews().createIndexes([
+    { key: { status: 1, createdAt: -1 }, name: "status_recent" },
+    { key: { createdAt: -1, _id: -1 }, name: "created_recent" },
   ]);
 
   // Reports: own history, moderation queue, and assigned volunteer scope.
