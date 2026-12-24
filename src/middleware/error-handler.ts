@@ -48,7 +48,12 @@ export function errorHandler(
     error !== null &&
     (error as { type?: string }).type === "entity.too.large"
   ) {
-    sendFailure(res, 413, "FILE_TOO_LARGE", "Avatar image must be 2 MB or smaller.");
+    sendFailure(
+      res,
+      413,
+      "PAYLOAD_TOO_LARGE",
+      "Request payload is too large. Please reduce the content and try again.",
+    );
     return;
   }
 

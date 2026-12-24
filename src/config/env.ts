@@ -44,6 +44,31 @@ const envSchema = z
     JWT_AUDIENCE: blankToUndefined(z.string().optional()),
 
     LOG_LEVEL: blankToUndefined(z.string().default("info")),
+
+    // Public chatbot stays off until explicitly enabled; missing provider
+    // settings never stop the API from starting.
+    CHATBOT_ENABLED: blankToUndefined(
+      z.enum(["true", "false"]).transform((value) => value === "true").default(false),
+    ),
+    CHATBOT_PROVIDER: blankToUndefined(z.string().default("google")),
+    CHATBOT_API_KEY: blankToUndefined(z.string().optional()),
+    CHATBOT_MODEL: blankToUndefined(z.string().optional()),
+    CHATBOT_API_BASE_URL: blankToUndefined(z.string().optional()),
+    CHATBOT_TIMEOUT_MS: blankToUndefined(
+      z.coerce.number().int().positive().max(120000).default(45000),
+    ),
+    CHATBOT_MAX_OUTPUT_TOKENS: blankToUndefined(
+      z.coerce.number().int().positive().max(4096).default(512),
+    ),
+    CHATBOT_MAX_INPUT_CHARS: blankToUndefined(
+      z.coerce.number().int().min(1).max(4000).default(2000),
+    ),
+    CHATBOT_RATE_LIMIT_WINDOW_MS: blankToUndefined(
+      z.coerce.number().int().positive().default(60000),
+    ),
+    CHATBOT_RATE_LIMIT_MAX: blankToUndefined(
+      z.coerce.number().int().positive().default(10),
+    ),
   })
   .superRefine((value, ctx) => {
     // Production must never fall back to Better Auth's throwaway development secret.
