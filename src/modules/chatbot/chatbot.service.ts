@@ -7,6 +7,7 @@ import {
   emergencyReply,
   isEmergencyMessage,
 } from "./chatbot.prompt.js";
+import { findQuickReply } from "./chatbot.quick-replies.js";
 import {
   ChatProviderTimeoutError,
   generateChatReply,
@@ -33,7 +34,7 @@ function isChatbotConfigured(): boolean {
 // user text, health details or provider bodies.
 function logChatEvent(
   requestId: string,
-  status: "ok" | "timeout" | "unavailable" | "emergency",
+  status: "ok" | "quick" | "timeout" | "unavailable" | "emergency",
   startedAt: number,
 ): void {
   console.info(
@@ -67,6 +68,17 @@ export async function createChatReply(
     logChatEvent(requestId, "emergency", startedAt);
     return {
       message: { role: "assistant", content: emergencyReply(input.locale) },
+      requestId,
+    };
+  }
+
+  // Quick-topic chips and keyword searches get the same fixed answer every
+  // time, without waiting on the AI provider.
+  const quickReply = findQuickReply(input.message, input.locale);
+  if (quickReply) {
+    logChatEvent(requestId, "quick", startedAt);
+    return {
+      message: { role: "assistant", content: quickReply.content },
       requestId,
     };
   }
