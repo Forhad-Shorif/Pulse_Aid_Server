@@ -15,6 +15,7 @@ import { requestRoutes } from "../modules/requests/request.routes.js";
 import { reviewRoutes } from "../modules/reviews/reviews.routes.js";
 import { userRoutes } from "../modules/users/user.routes.js";
 import { uploadRoutes } from "../modules/uploads/upload.routes.js";
+import { chatRoutes } from "../modules/chatbot/chatbot.routes.js";
 
 // Single registry for every `/api/v1` endpoint; app.ts mounts this once.
 export const apiRouter = Router();
@@ -41,3 +42,4 @@ apiRouter.use("/messages", messageRoutes);
 apiRouter.use("/reports", reportRoutes);
 apiRouter.use("/contact-messages", contactMessageRoutes);
 apiRouter.use("/reviews", reviewRoutes);
+apiRouter.use("/chatbot", chatRoutes);
