@@ -1,19 +1,29 @@
 import type { ChatMessageInput } from "./chatbot.schema.js";
 
-export type QuickReplyTopic = {
+type QuickReplyTopic = {
   id: string;
+  kind: "medical" | "platform";
+  aliases: string[];
   patterns: RegExp[];
   en: string;
   bn: string;
 };
 
-// Fixed answers for the six Figma quick-topic chips and their keyword searches.
-// Keeping this server-side gives every visitor the same fast, safe reply even
-// while the AI provider is slow or busy; wording follows the Figma content but
+// Common donation words that must appear before a generic keyword like
+// "process" or "age" is treated as a medical quick-topic search.
+const DONATION_CONTEXT =
+  /\b(?:blood|donat\w*|donor|transfus\w*)\b|রক্ত|রক্তদান|ডোনার/i;
+
+// Fixed answers for the six Figma quick-topic chips, their keyword searches,
+// and common PulseAid site questions (login, registration, reports). Keeping
+// these server-side gives every visitor the same fast, safe reply even while
+// the AI provider is slow or busy; wording follows the approved content but
 // avoids definitive medical clearance claims.
-export const QUICK_REPLIES: QuickReplyTopic[] = [
+const QUICK_REPLIES: QuickReplyTopic[] = [
   {
     id: "eligibility",
+    kind: "medical",
+    aliases: ["eligibility", "eligible", "joggota", "am i eligible to donate"],
     patterns: [
       /\beligib(?:le|ility)\b/i,
       /\bjoggota\b/i,
@@ -25,7 +35,25 @@ export const QUICK_REPLIES: QuickReplyTopic[] = [
     bn: "সাধারণ নির্দেশনা অনুযায়ী রক্তদানের জন্য বয়স ১৮–৬০ বছর, ওজন কমপক্ষে ৫০ কেজি, আজ শরীর সুস্থ থাকা এবং সর্বশেষ রক্তদানের পর কমপক্ষে ৯০ দিন পার হওয়া প্রয়োজন। চূড়ান্ত যোগ্যতা সবসময় হাসপাতালের ব্লাড ব্যাংক স্ক্রিনিং নিশ্চিত করে।",
   },
   {
+    id: "aftercare",
+    kind: "medical",
+    aliases: ["aftercare", "after care", "what is the aftercare"],
+    patterns: [
+      /\baftercare\b/i,
+      /\bcare\s+after\b/i,
+      /\bhow\s+to\s+(?:take\s+)?care\b/i,
+      /\bafter\s+(?:donat|giving blood|donation)\b/i,
+      /\brest\s+after\b/i,
+      /\bpor\s+care\b/i,
+      /যত্ন|দানের পরে|রক্তদানের পরে|বিশ্রাম/i,
+    ],
+    en: "Take it easy for 10–15 minutes with juice or water, keep hydrated for the next 24 hours, and skip heavy lifting or intense workouts for the rest of the day.",
+    bn: "রক্তদানের পরে ১০–১৫ মিনিট বিশ্রাম নিন, জুস বা পানি পান করুন, পরের ২৪ ঘণ্টা পর্যাপ্ত পানি পান করুন এবং বাকি দিন ভারী কাজ বা কঠিন ব্যায়াম এড়িয়ে চলুন।",
+  },
+  {
     id: "preparation",
+    kind: "medical",
+    aliases: ["preparation", "prep", "prostuti", "how should i prepare", "how to prepare"],
     patterns: [
       /\bprepar(?:e|ation|ing)\b/i,
       /\bprostuti\b/i,
@@ -40,24 +68,12 @@ export const QUICK_REPLIES: QuickReplyTopic[] = [
     bn: "রক্তদানের আগে ভালো প্রস্তুতি নিলে সব সহজ হয়: ২–৩ গ্লাস বেশি পানি পান করুন, রক্তদানের ২–৩ ঘণ্টা আগে সুষম আয়রনযুক্ত খাবার খান এবং আগের রাতে ভালো বিশ্রাম নিন। খালি পেটে রক্তদান করবেন না।",
   },
   {
-    id: "aftercare",
-    patterns: [
-      /\baftercare\b/i,
-      /\bcare\s+after\b/i,
-      /\bhow\s+to\s+(?:take\s+)?care\b/i,
-      /\bafter\s+(?:donat|giving blood|donation)\b/i,
-      /\brest\s+after\b/i,
-      /\bpor\s+care\b/i,
-      /যত্ন|দানের পরে|রক্তদানের পরে|বিশ্রাম/i,
-    ],
-    en: "Take it easy for 10–15 minutes with juice or water, keep hydrated for the next 24 hours, and skip heavy lifting or intense workouts for the rest of the day.",
-    bn: "রক্তদানের পরে ১০–১৫ মিনিট বিশ্রাম নিন, জুস বা পানি পান করুন, পরের ২৪ ঘণ্টা পর্যাপ্ত পানি পান করুন এবং বাকি দিন ভারী কাজ বা কঠিন ব্যায়াম এড়িয়ে চলুন।",
-  },
-  {
     id: "gap",
+    kind: "medical",
+    aliases: ["90 day gap", "90-day gap", "90 days", "how often can i donate"],
     patterns: [
       /\bhow\s+often\b/i,
-      /\b90[\s-]*day\b/i,
+      /\b90[\s-]*days?\b/i,
       /\bgap\b/i,
       /\bkoto\s*din\b/i,
       /\bhow\s+many\s+days\b/i,
@@ -68,6 +84,13 @@ export const QUICK_REPLIES: QuickReplyTopic[] = [
   },
   {
     id: "compatibility",
+    kind: "medical",
+    aliases: [
+      "compatibility",
+      "compatible",
+      "which blood groups are compatible",
+      "blood compatibility",
+    ],
     patterns: [
       /\bcompatib(?:le|ility)\b/i,
       /\bwhich\s+blood\s+group/i,
@@ -81,11 +104,12 @@ export const QUICK_REPLIES: QuickReplyTopic[] = [
   },
   {
     id: "process",
+    kind: "medical",
+    aliases: ["process", "donation process", "what is the donation process"],
     patterns: [
       /\b(?:donation\s+)?process\b/i,
-      /\bwhat\s+happens\b/i,
-      /\bkivabe\b/i,
-      /\bhow\s+long\s+(?:does|do|is|to|will)\b/i,
+      /\bwhat\s+happens\s+(?:during|when|in)\b/i,
+      /\bhow\s+long\s+(?:does|do|is|to|will|take)\b/i,
       /\bsteps?\b/i,
       /\bpainful?\b/i,
       /প্রক্রিয়া|প্রক্রিয়া|কতক্ষণ|কত সময়|ব্যথা/i,
@@ -93,17 +117,82 @@ export const QUICK_REPLIES: QuickReplyTopic[] = [
     en: "It is usually quicker and gentler than people expect. The visit commonly takes 30–45 minutes: registration, a mini health check (hemoglobin and blood pressure), about 8–10 minutes for the donation itself, and a short snack break.",
     bn: "রক্তদান সাধারণত যতটা ভাবা হয় তার চেয়ে দ্রুত ও সহজ। পুরো প্রক্রিয়ায় সাধারণত ৩০–৪৫ মিনিট লাগে: রেজিস্ট্রেশন, ছোট স্বাস্থ্য পরীক্ষা (হিমোগ্লোবিন ও রক্তচাপ), প্রায় ৮–১০ মিনিট রক্তদান এবং শেষে অল্প খাবার ও বিশ্রাম।",
   },
+  {
+    id: "login",
+    kind: "platform",
+    aliases: ["login", "log in", "how to login", "sign in"],
+    patterns: [
+      /\b(?:log\s*in|login|sign\s*in)\b/i,
+      /লগ\s*ইন|লগইন|সাইন\s*ইন/i,
+    ],
+    en: "Open /login (or click Log in in the top navigation), enter your registered email and password, then click Sign in to PulseAid. You will go to your role dashboard. If you do not have an account yet, register first from /register.",
+    bn: "উপরের নেভিগেশন থেকে Log in-এ ক্লিক করুন অথবা /login পেজ খুলুন। আপনার নিবন্ধিত ইমেইল ও পাসওয়ার্ড দিয়ে Sign in to PulseAid-এ ক্লিক করুন; এরপর আপনার রোল ড্যাশবোর্ডে চলে যাবেন। অ্যাকাউন্ট না থাকলে আগে /register থেকে রেজিস্ট্রেশন করুন।",
+  },
+  {
+    id: "registration",
+    kind: "platform",
+    aliases: ["registration", "register", "sign up", "how to register"],
+    patterns: [
+      /\b(?:register\w*|registration|sign\s*up)\b/i,
+      /\bcreate\s+(?:an?\s+)?(?:donor\s+)?account\b/i,
+      /রেজিস্ট্রেশন|রেজিস্টার|অ্যাকাউন্ট\s*(?:খোল|তৈরি)|সাইন\s*আপ/i,
+    ],
+    en: "Open /register (or click Join as a Donor) and fill in your full name, email, optional photo, blood group, district, upazila, and password (enter it twice to confirm). Submit the form to create your donor account and enter the donor dashboard.",
+    bn: "/register পেজ খুলুন (অথবা Join as a Donor-এ ক্লিক করুন) এবং আপনার পূর্ণ নাম, ইমেইল, ইচ্ছা হলে ছবি, রক্তের গ্রুপ, জেলা, উপজেলা ও পাসওয়ার্ড (নিশ্চিত করতে দুবার) পূরণ করুন। ফর্ম সাবমিট করলেই ডোনার অ্যাকাউন্ট তৈরি হয়ে ড্যাশবোর্ডে চলে যাবেন।",
+  },
+  {
+    id: "report",
+    kind: "platform",
+    aliases: ["report", "reports", "report a concern", "how to report"],
+    patterns: [
+      /\breport(?:s|ing)?\b/i,
+      /রিপোর্ট/i,
+    ],
+    en: "Sign in and open Reports from your dashboard sidebar. Donors can click Report a Concern to submit a suspicious account or fake request; it goes to the Volunteer review queue. Volunteers and Admins review and resolve reports from their Reports page.",
+    bn: "সাইন ইন করে ড্যাশবোর্ড সাইডবার থেকে Reports খুলুন। ডোনাররা Report a Concern-এ ক্লিক করে সন্দেহজনক অ্যাকাউন্ট বা ভুয়া রিকোয়েস্ট রিপোর্ট করতে পারেন; এটি ভলান্টিয়ার রিভিউ কিউতে যায়। ভলান্টিয়ার ও অ্যাডমিনরা তাদের Reports পেজ থেকে রিপোর্ট রিভিউ ও সমাধান করেন।",
+  },
 ];
 
-// Returns the fixed answer for a quick-topic chip or matching keyword search;
-// general questions fall through to the AI provider.
+// Normalizes chip labels and short queries so "Eligibility?" and "eligibility"
+// resolve to the same fixed quick answer.
+function normalizeQuickQuery(message: string): string {
+  return message
+    .trim()
+    .toLowerCase()
+    .replace(/[?!.।]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// Finds the fixed reply for a message, or null when it should go to the AI:
+// 1) exact chip/alias labels always work;
+// 2) medical keyword searches require donation context;
+// 3) site/account questions (login, registration, reports) match next so they
+//    never get mistaken for a medical quick topic.
 export function findQuickReply(
   message: string,
   locale: ChatMessageInput["locale"],
 ): { id: string; content: string } | null {
-  const topic = QUICK_REPLIES.find((item) =>
-    item.patterns.some((pattern) => pattern.test(message)),
+  const normalized = normalizeQuickQuery(message);
+  const aliasTopic = QUICK_REPLIES.find((item) =>
+    item.aliases.includes(normalized),
   );
+  const hasDonationContext = DONATION_CONTEXT.test(message);
+
+  const medicalTopic = hasDonationContext
+    ? QUICK_REPLIES.find(
+        (item) =>
+          item.kind === "medical" &&
+          item.patterns.some((pattern) => pattern.test(message)),
+      )
+    : undefined;
+  const platformTopic = QUICK_REPLIES.find(
+    (item) =>
+      item.kind === "platform" &&
+      item.patterns.some((pattern) => pattern.test(message)),
+  );
+
+  const topic = aliasTopic ?? medicalTopic ?? platformTopic;
   if (!topic) return null;
   return {
     id: topic.id,
