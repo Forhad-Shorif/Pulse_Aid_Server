@@ -14,11 +14,11 @@ type QuickReplyTopic = {
 const DONATION_CONTEXT =
   /\b(?:blood|donat\w*|donor|transfus\w*)\b|রক্ত|রক্তদান|ডোনার/i;
 
-// Fixed answers for the six Figma quick-topic chips, their keyword searches,
-// and common PulseAid site questions (login, registration, reports). Keeping
-// these server-side gives every visitor the same fast, safe reply even while
-// the AI provider is slow or busy; wording follows the approved content but
-// avoids definitive medical clearance claims.
+// Fixed answers for the Figma quick-topic chips, owner details, their keyword
+// searches, and common PulseAid site questions (login, registration, reports).
+// Keeping these server-side gives every visitor the same fast, safe reply even
+// while the AI provider is slow or busy; wording follows the approved content
+// but avoids definitive medical clearance claims.
 const QUICK_REPLIES: QuickReplyTopic[] = [
   {
     id: "eligibility",
@@ -150,6 +150,30 @@ const QUICK_REPLIES: QuickReplyTopic[] = [
     ],
     en: "Sign in and open Reports from your dashboard sidebar. Donors can click Report a Concern to submit a suspicious account or fake request; it goes to the Volunteer review queue. Volunteers and Admins review and resolve reports from their Reports page.",
     bn: "সাইন ইন করে ড্যাশবোর্ড সাইডবার থেকে Reports খুলুন। ডোনাররা Report a Concern-এ ক্লিক করে সন্দেহজনক অ্যাকাউন্ট বা ভুয়া রিকোয়েস্ট রিপোর্ট করতে পারেন; এটি ভলান্টিয়ার রিভিউ কিউতে যায়। ভলান্টিয়ার ও অ্যাডমিনরা তাদের Reports পেজ থেকে রিপোর্ট রিভিউ ও সমাধান করেন।",
+  },
+  {
+    id: "owner",
+    kind: "platform",
+    aliases: [
+      "owner",
+      "website owner",
+      "who owns pulseaid",
+      "who is the owner",
+      "who made pulseaid",
+      "forhad",
+      "forhad sharif",
+    ],
+    patterns: [
+      /\b(?:owner|wonner|onner|malik|founder)\b/i,
+      /\bwho\s+owns?\b/i,
+      /\b(?:who|whose)\b.*\b(?:owns?|made|built|created|developed)\b.*\b(?:pulse\s*aid|website|site|app|platform|this)\b/i,
+      /\b(?:pulse\s*aid|website|site|app|platform)\b.*\b(?:owner|founder|creator|developer|maker)\b/i,
+      /\b(?:developer|maker|creator)\b.*\b(?:pulse\s*aid|website|site|app|platform)\b/i,
+      /\bforhad(?:\s+sharif)?\b/i,
+      /মালিক|ওনার|স্বত্বাধিকারী|ফোরহাদ|বানিয়েছেন|তৈরি\s+করেছেন|ডেভেলপার/i,
+    ],
+    en: "PulseAid's owner is Forhad Sharif — Full-Stack Web Developer (Next.js, TypeScript, Node.js, MongoDB). He builds scalable, secure web apps with auth, RBAC, rate limiting, and validated APIs. Stack: React, Express · Training: Programming Hero (AI-Driven Full Stack Web Engineering) · Projects: PulseAid, BookNook, MentorLagbe, WanderLust, Mayer Doya Store, Railway Express Tickets.",
+    bn: "PulseAid-এর মালিক ফোরহাদ শরীফ — Full-Stack Web Developer (Next.js, TypeScript, Node.js, MongoDB)। তিনি auth, RBAC, rate limiting ও validated API দিয়ে scalable, secure web app তৈরি করেন। স্ট্যাক: React, Express · ট্রেনিং: Programming Hero (AI-Driven Full Stack Web Engineering) · প্রজেক্ট: PulseAid, BookNook, MentorLagbe, WanderLust, Mayer Doya Store, Railway Express Tickets।",
   },
 ];
 
