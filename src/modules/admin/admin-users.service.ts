@@ -23,6 +23,9 @@ import type {
 
 // Safe admin user row: identity comes from Better Auth's `user` collection,
 // application profile fields come from `User_Profile` without auth secrets.
+// Owner admin account: no other admin may block it or change its role.
+const PROTECTED_OWNER_EMAIL = "forhadshorif79@gmail.com";
+
 export type AdminUserResponse = {
   id: string;
   name: string;
@@ -33,6 +36,7 @@ export type AdminUserResponse = {
   upazila: string;
   role: UserRole;
   status: AccountStatus;
+  isProtected: boolean;
 };
 
 // Read-only admin detail view: adds safe profile fields to the list row.
@@ -105,6 +109,14 @@ function readAccountState(user: AuthUserDocument): {
   };
 }
 
+// True only for the configured owner account while it still holds admin role.
+function isProtectedOwnerAdmin(doc: AuthUserDocument): boolean {
+  return (
+    doc.role === "admin" &&
+    stringField(doc.email).trim().toLowerCase() === PROTECTED_OWNER_EMAIL
+  );
+}
+
 // Maps a raw user plus optional profile row into the safe admin DTO.
 function toAdminUserResponse(
   doc: AuthUserDocument,
@@ -122,6 +134,7 @@ function toAdminUserResponse(
     // Unknown stored values fail closed to the lowest role / blocked account.
     role: isUserRole(doc.role) ? doc.role : "donors",
     status: isAccountStatus(doc.status) ? doc.status : "blocked",
+    isProtected: isProtectedOwnerAdmin(doc),
   };
 }
 
@@ -198,6 +211,14 @@ export async function updateUserStatus(
   const targetId = target._id.toHexString();
   const { status: currentStatus, role: currentRole } = readAccountState(target);
 
+  if (isProtectedOwnerAdmin(target)) {
+    throw new AppError(
+      403,
+      "PROTECTED_ADMIN_ACCOUNT",
+      "The PulseAid owner admin account is protected and cannot be blocked or unblocked.",
+    );
+  }
+
   if (input.status === "blocked") {
     if (targetId === context.userId) {
       throw new AppError(
@@ -253,6 +274,14 @@ export async function updateUserRole(
 
   const targetId = target._id.toHexString();
   const { status: currentStatus, role: currentRole } = readAccountState(target);
+
+  if (isProtectedOwnerAdmin(target)) {
+    throw new AppError(
+      403,
+      "PROTECTED_ADMIN_ACCOUNT",
+      "The PulseAid owner admin account is protected and its role cannot be changed.",
+    );
+  }
 
   if (targetId === context.userId && input.role !== "admin") {
     throw new AppError(
