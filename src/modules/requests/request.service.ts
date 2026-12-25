@@ -30,6 +30,7 @@ export type RequestResponse = {
   id: string;
   requesterName: string;
   requesterEmail: string;
+  requesterPhone: string;
   recipientName: string;
   bloodGroup: BloodGroup;
   recipientDistrict: string;
@@ -94,20 +95,28 @@ async function loadDonorIdentity(userId: string | null): Promise<{
   };
 }
 
-// Builds the response DTO. Requester email and donor identity are only exposed
-// to a signed-in viewer; guests get the public-safe summary.
+// Builds the response DTO. Requester email stays hidden from guests in list
+// views; the public detail view opts into requester contact details so guests
+// can reach the requester directly, while donor identity still needs a viewer.
 export async function toRequestResponse(
   doc: DonationRequest,
   viewer: AuthContext | null,
+  options: { includeRequesterContact?: boolean } = {},
 ): Promise<RequestResponse> {
   const donor = viewer
     ? await loadDonorIdentity(doc.acceptedDonorUserId)
     : null;
+  const requester = options.includeRequesterContact
+    ? await loadDonorIdentity(doc.requesterUserId)
+    : null;
+  const showRequesterEmail =
+    Boolean(viewer) || options.includeRequesterContact === true;
 
   return {
     id: doc._id.toHexString(),
     requesterName: doc.requesterNameSnapshot,
-    requesterEmail: viewer ? doc.requesterEmailSnapshot : "",
+    requesterEmail: showRequesterEmail ? doc.requesterEmailSnapshot : "",
+    requesterPhone: requester?.phone ?? "",
     recipientName: doc.recipient.name,
     bloodGroup: doc.recipient.bloodGroup,
     recipientDistrict: doc.recipient.district,
@@ -223,7 +232,9 @@ export async function listRequests(
   return { items, meta };
 }
 
-// Loads one non-deleted request. Guests receive the public-safe summary.
+// Loads one non-deleted request. Detail responses opt into requester contact
+// details (email + phone) so guests can reach the requester directly; donor
+// identity still appears only for signed-in viewers.
 export async function getRequestDetail(
   requestId: string,
   viewer: AuthContext | null,
@@ -239,7 +250,7 @@ export async function getRequestDetail(
       "This donation request is no longer available.",
     );
   }
-  return toRequestResponse(doc, viewer);
+  return toRequestResponse(doc, viewer, { includeRequesterContact: true });
 }
 
 // Updates the owner's pending request. Other owners and non-pending requests
