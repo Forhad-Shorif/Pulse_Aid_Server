@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import { sendSuccess } from "../../lib/http/response.js";
 import { getAuth } from "../../middleware/authenticate.js";
 import {
+  getAdminUser,
   listAdminUsers,
   updateUserRole,
   updateUserStatus,
@@ -25,6 +26,16 @@ export async function listAdminUsersController(
   const query = adminListUsersQuerySchema.parse(req.query);
   const { items, meta } = await listAdminUsers(query);
   sendSuccess(res, items, { message: "Users loaded", meta });
+}
+
+// GET /api/v1/admin/users/:userId — read-only detail for admins only.
+export async function getAdminUserController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const userId = userIdSchema.parse(req.params.userId);
+  const user = await getAdminUser(userId);
+  sendSuccess(res, user, { message: "User details loaded" });
 }
 
 // PATCH /api/v1/admin/users/:userId/status — block/unblock with audit.

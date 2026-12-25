@@ -35,17 +35,28 @@ export type AdminUserResponse = {
   status: AccountStatus;
 };
 
+// Read-only admin detail view: adds safe profile fields to the list row.
+// Never includes auth secrets, sessions, or password/account documents.
+export type AdminUserDetailResponse = AdminUserResponse & {
+  phone: string | null;
+  donorSearchConsent: boolean;
+  createdAt: string | null;
+  profileUpdatedAt: string | null;
+};
+
 type AuthUserDocument = {
   _id: ObjectId;
   name?: unknown;
   email?: unknown;
   image?: unknown;
+  phone?: unknown;
   role?: unknown;
   status?: unknown;
   bloodGroup?: unknown;
   district?: unknown;
   upazila?: unknown;
   createdAt?: unknown;
+  updatedAt?: unknown;
 };
 
 // Better Auth owns the `user` collection; we only read/update safe fields for
@@ -57,6 +68,18 @@ function authUsers() {
 // Reads a string field safely from a raw auth document.
 function stringField(value: unknown): string {
   return typeof value === "string" ? value : "";
+}
+
+// Converts stored Date/string values into a safe ISO timestamp or null.
+function toIsoString(value: unknown): string | null {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  }
+  if (typeof value === "string" && value) {
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+  }
+  return null;
 }
 
 // Shared 404 so missing user ids answer consistently.
@@ -141,6 +164,25 @@ export async function listAdminUsers(
       toAdminUserResponse(doc, profiles.get(doc._id.toHexString())),
     ),
     meta,
+  };
+}
+
+// Read-only admin detail lookup: base user row plus safe profile metadata.
+// Admin routes already enforce admin-only access before this runs.
+export async function getAdminUser(
+  userId: string,
+): Promise<AdminUserDetailResponse> {
+  const target = await findUserOrThrow(userId);
+  const profile = await userProfiles().findOne({ userId });
+  const base = toAdminUserResponse(target, profile ?? undefined);
+  const phone = stringField(target.phone).trim();
+
+  return {
+    ...base,
+    phone: phone || null,
+    donorSearchConsent: profile?.donorSearchConsent === true,
+    createdAt: toIsoString(target.createdAt),
+    profileUpdatedAt: toIsoString(profile?.updatedAt),
   };
 }
 
