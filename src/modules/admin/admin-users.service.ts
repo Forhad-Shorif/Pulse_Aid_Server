@@ -6,6 +6,7 @@ import {
   isUserRole,
   userProfiles,
   type AccountStatus,
+  type PersonalDetails,
   type UserProfile,
   type UserRole,
 } from "../../db/collections.js";
@@ -40,6 +41,7 @@ export type AdminUserResponse = {
 export type AdminUserDetailResponse = AdminUserResponse & {
   phone: string | null;
   donorSearchConsent: boolean;
+  personalDetails: PersonalDetails | null;
   createdAt: string | null;
   profileUpdatedAt: string | null;
 };
@@ -181,6 +183,7 @@ export async function getAdminUser(
     ...base,
     phone: phone || null,
     donorSearchConsent: profile?.donorSearchConsent === true,
+    personalDetails: profile?.personalDetails ?? null,
     createdAt: toIsoString(target.createdAt),
     profileUpdatedAt: toIsoString(profile?.updatedAt),
   };

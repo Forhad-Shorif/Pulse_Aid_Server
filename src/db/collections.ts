@@ -33,6 +33,19 @@ export function isAccountStatus(value: unknown): value is AccountStatus {
   );
 }
 
+// Optional private profile details collected from the donor profile dialog.
+export interface PersonalDetails {
+  profession: string;
+  organization: string;
+  dateOfBirth: string;
+  gender: string;
+  emergencyContact: string;
+  nationalId: string;
+  presentAddress: string;
+  permanentAddress: string;
+  bio: string;
+}
+
 // Donor-specific application data. Identity, role, status and phone live on the
 // Better Auth user document (additionalFields); this collection holds the rest.
 export interface UserProfile {
@@ -42,6 +55,7 @@ export interface UserProfile {
   district: string;
   upazila: string;
   donorSearchConsent: boolean;
+  personalDetails?: PersonalDetails | null;
   createdAt: Date;
   updatedAt: Date;
 }
