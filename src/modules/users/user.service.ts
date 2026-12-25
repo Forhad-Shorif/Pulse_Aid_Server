@@ -3,6 +3,7 @@ import {
   userProfiles,
   type AccountStatus,
   type BloodGroup,
+  type PersonalDetails,
   type UserProfile,
   type UserRole,
 } from "../../db/collections.js";
@@ -26,6 +27,7 @@ export type ProfileResponse = {
   upazila: string;
   phone: string | null;
   donorSearchConsent: boolean;
+  personalDetails: PersonalDetails | null;
   lastDonationDate: string | null;
   createdAt: string;
   updatedAt: string;
@@ -60,6 +62,7 @@ function toProfileResponse(
     upazila: profile.upazila,
     phone: identity.phone,
     donorSearchConsent: profile.donorSearchConsent,
+    personalDetails: profile.personalDetails ?? null,
     // Derived from the donations history once that module exists.
     lastDonationDate: null,
     createdAt: profile.createdAt.toISOString(),
@@ -99,6 +102,9 @@ export async function updateMyProfile(
   if (input.upazila !== undefined) profileUpdate.upazila = input.upazila;
   if (input.donorSearchConsent !== undefined) {
     profileUpdate.donorSearchConsent = input.donorSearchConsent;
+  }
+  if (input.personalDetails !== undefined) {
+    profileUpdate.personalDetails = input.personalDetails;
   }
 
   if (Object.keys(profileUpdate).length > 0) {
