@@ -22,6 +22,7 @@ import {
   listAdminPaymentsController,
 } from "./admin.controller.js";
 import {
+  getAdminUserController,
   listAdminUsersController,
   updateUserRoleController,
   updateUserStatusController,
@@ -35,6 +36,7 @@ adminRoutes.use(authenticate, requireRole("admin"));
 
 // Safe user directory, block/unblock and role changes.
 adminRoutes.get("/users", listAdminUsersController);
+adminRoutes.get("/users/:userId", getAdminUserController);
 adminRoutes.patch("/users/:userId/status", updateUserStatusController);
 adminRoutes.patch("/users/:userId/role", updateUserRoleController);
 
