@@ -56,7 +56,8 @@ export async function listMyRequestsController(
   sendSuccess(res, items, { message: "Your donation requests loaded", meta });
 }
 
-// GET /api/v1/requests/:id — private fields appear only for signed-in viewers.
+// GET /api/v1/requests/:id — detail includes requester contact details so
+// guests can reach them directly; donor identity still needs a signed-in viewer.
 export async function getRequestController(
   req: Request,
   res: Response,
