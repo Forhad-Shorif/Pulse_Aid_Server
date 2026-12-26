@@ -10,6 +10,7 @@ export type UserIdentity = {
   phone: string;
   image: string | null;
   role: string;
+  district: string;
 };
 
 export type ActiveDonorIdentity = {
@@ -45,6 +46,7 @@ export async function loadUserIdentities(
           phone: 1,
           image: 1,
           role: 1,
+          district: 1,
         },
       },
     )
@@ -58,6 +60,7 @@ export async function loadUserIdentities(
       phone: typeof user.phone === "string" ? user.phone : "",
       image: typeof user.image === "string" && user.image ? user.image : null,
       role: typeof user.role === "string" ? user.role : "donors",
+      district: typeof user.district === "string" ? user.district : "",
     });
   }
   return byId;

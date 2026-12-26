@@ -41,6 +41,8 @@ export type ThreadResponse = {
   subject: string;
   category: ThreadCategory;
   counterpartRole: string;
+  counterpartName: string;
+  counterpartDistrict: string;
   status: ThreadStatus;
   lastMessageAt: string;
   createdAt: string;
@@ -101,23 +103,29 @@ function toMessageResponse(
   };
 }
 
-// Resolves the role on the other side of the conversation from real thread
-// participants, so the inbox badge reflects who the user is talking to.
-function resolveCounterpartRole(
+// Resolves the other participant on a thread from real participant ids, so the
+// inbox can show the counterpart's name, role, and district without trusting
+// any client-supplied identity.
+function resolveCounterpart(
   participantIds: string[],
   identities: Map<string, UserIdentity>,
   currentUserId: string,
   currentUserRole: string,
-): string {
-  let fallback = "";
+): { role: string; name: string; district: string } {
+  let fallback: UserIdentity | null = null;
   for (const id of participantIds) {
     if (id === currentUserId) continue;
-    const role = identities.get(id)?.role;
-    if (!role) continue;
-    if (role !== currentUserRole) return role;
-    if (!fallback) fallback = role;
+    const identity = identities.get(id);
+    if (!identity) continue;
+    if (identity.role !== currentUserRole) return identity;
+    if (!fallback) fallback = identity;
   }
-  return fallback;
+  const chosen = fallback;
+  return {
+    role: chosen?.role ?? "",
+    name: chosen?.name ?? "",
+    district: chosen?.district ?? "",
+  };
 }
 
 // Builds thread DTOs from threads plus their already-loaded messages.
@@ -128,16 +136,19 @@ function toThreadResponse(
   currentUserId: string,
   currentUserRole: string,
 ): ThreadResponse {
+  const counterpart = resolveCounterpart(
+    thread.participantIds,
+    identities,
+    currentUserId,
+    currentUserRole,
+  );
   return {
     id: thread._id.toHexString(),
     subject: thread.subject,
     category: thread.category,
-    counterpartRole: resolveCounterpartRole(
-      thread.participantIds,
-      identities,
-      currentUserId,
-      currentUserRole,
-    ),
+    counterpartRole: counterpart.role,
+    counterpartName: counterpart.name,
+    counterpartDistrict: counterpart.district,
     status: thread.status,
     lastMessageAt: thread.lastMessageAt.toISOString(),
     createdAt: thread.createdAt.toISOString(),
