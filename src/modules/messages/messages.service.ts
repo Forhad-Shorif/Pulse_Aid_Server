@@ -41,6 +41,7 @@ export type ThreadResponse = {
   subject: string;
   category: ThreadCategory;
   counterpartRole: string;
+  counterpartUserId: string;
   counterpartName: string;
   counterpartDistrict: string;
   status: ThreadStatus;
@@ -111,20 +112,32 @@ function resolveCounterpart(
   identities: Map<string, UserIdentity>,
   currentUserId: string,
   currentUserRole: string,
-): { role: string; name: string; district: string } {
-  let fallback: UserIdentity | null = null;
+): {
+  userId: string;
+  role: string;
+  name: string;
+  district: string;
+} {
+  let fallback: { userId: string; identity: UserIdentity } | null = null;
   for (const id of participantIds) {
     if (id === currentUserId) continue;
     const identity = identities.get(id);
     if (!identity) continue;
-    if (identity.role !== currentUserRole) return identity;
-    if (!fallback) fallback = identity;
+    if (identity.role !== currentUserRole) {
+      return {
+        userId: id,
+        role: identity.role,
+        name: identity.name,
+        district: identity.district,
+      };
+    }
+    if (!fallback) fallback = { userId: id, identity };
   }
-  const chosen = fallback;
   return {
-    role: chosen?.role ?? "",
-    name: chosen?.name ?? "",
-    district: chosen?.district ?? "",
+    userId: fallback?.userId ?? "",
+    role: fallback?.identity.role ?? "",
+    name: fallback?.identity.name ?? "",
+    district: fallback?.identity.district ?? "",
   };
 }
 
@@ -147,6 +160,7 @@ function toThreadResponse(
     subject: thread.subject,
     category: thread.category,
     counterpartRole: counterpart.role,
+    counterpartUserId: counterpart.userId,
     counterpartName: counterpart.name,
     counterpartDistrict: counterpart.district,
     status: thread.status,
