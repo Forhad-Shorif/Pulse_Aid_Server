@@ -14,7 +14,8 @@ import type { AdminListPaymentsQuery } from "./admin.validation.js";
 // or raw gateway callback payloads.
 export type AdminPaymentResponse = {
   id: string;
-  userId: string;
+  userId: string | null;
+  donorName: string;
   provider: PaymentProvider;
   providerTransactionId: string;
   amountPoisha: number;
@@ -31,6 +32,7 @@ function toAdminPaymentResponse(doc: PaymentTransaction): AdminPaymentResponse {
   return {
     id: doc._id.toHexString(),
     userId: doc.userId,
+    donorName: doc.donor?.name ?? "",
     provider: doc.provider,
     providerTransactionId: doc.providerTransactionId,
     amountPoisha: doc.amountPoisha,

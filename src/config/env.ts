@@ -34,6 +34,27 @@ const envSchema = z
     // only ever read on the server and never forwarded to the browser.
     NEXT_PUBLIC_IMGBB_API_KEY: blankToUndefined(z.string().optional()),
 
+    // Payment gateway settings stay optional so incomplete payment config only
+    // disables checkout at request time instead of breaking unrelated routes.
+    PAYMENT_PROVIDER: blankToUndefined(
+      z
+        .string()
+        .default("sslcommerz")
+        .transform((value) => value.trim().toLowerCase()),
+    ),
+    PAYMENT_STORE_ID: blankToUndefined(z.string().optional()),
+    PAYMENT_STORE_PASSWORD: blankToUndefined(z.string().optional()),
+    PAYMENT_SUCCESS_URL: blankToUndefined(z.string().url().optional()),
+    PAYMENT_FAIL_URL: blankToUndefined(z.string().url().optional()),
+    PAYMENT_CANCEL_URL: blankToUndefined(z.string().url().optional()),
+    PAYMENT_IPN_URL: blankToUndefined(z.string().url().optional()),
+    PAYMENT_IS_LIVE: blankToUndefined(
+      z
+        .enum(["true", "false"])
+        .transform((value) => value === "true")
+        .default(false),
+    ),
+
     BETTER_AUTH_SECRET: blankToUndefined(z.string().optional()),
     BETTER_AUTH_URL: blankToUndefined(
       z.string().url().default("http://localhost:8000"),

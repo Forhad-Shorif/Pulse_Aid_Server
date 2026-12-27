@@ -413,11 +413,21 @@ export const PAYMENT_TRANSACTION_STATUSES = [
 export type PaymentTransactionStatus =
   (typeof PAYMENT_TRANSACTION_STATUSES)[number];
 
+// Donor details captured at checkout. Guest payments keep this verifiable
+// snapshot, while user-owned payments also store name/email from the account.
+export interface PaymentDonor {
+  name: string;
+  email: string;
+  phone: string | null;
+  image: string | null;
+}
+
 // Gateway transaction lifecycle only. Card data and raw provider payloads are
 // intentionally not part of the stored model or admin DTOs.
 export interface PaymentTransaction {
   _id: ObjectId;
-  userId: string;
+  userId: string | null;
+  donor: PaymentDonor;
   provider: PaymentProvider;
   providerTransactionId: string;
   amountPoisha: number;
@@ -438,10 +448,15 @@ export const FUNDING_STATUSES = ["successful", "refunded"] as const;
 export type FundingStatus = (typeof FUNDING_STATUSES)[number];
 
 // Verified contribution ledger; one entry per successful payment transaction.
+// Donor name/image are stored as a public-safe snapshot; contact details stay
+// only on the payment transaction and are never exposed in the public ledger.
 export interface Funding {
   _id: ObjectId;
-  userId: string;
+  userId: string | null;
   paymentTransactionId: ObjectId;
+  gateway: PaymentProvider;
+  donorName: string;
+  donorImage: string | null;
   amountPoisha: number;
   currency: "BDT";
   status: FundingStatus;

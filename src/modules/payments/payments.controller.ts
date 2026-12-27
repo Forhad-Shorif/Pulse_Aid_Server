@@ -1,0 +1,116 @@
+import type { Request, Response } from "express";
+
+import { env } from "../../config/env.js";
+import { sendSuccess } from "../../lib/http/response.js";
+import {
+  createFundingCheckout,
+  handleSslCommerzSuccess,
+  markPaymentUnsuccessful,
+} from "./payments.service.js";
+import { fundingCheckoutSchema } from "./payments.validation.js";
+
+// POST /api/v1/payments/checkout — starts a guest or signed-in SSLCommerz
+// checkout and returns the hosted payment page URL.
+export async function createCheckoutController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const input = fundingCheckoutSchema.parse(req.body);
+  const session = await createFundingCheckout(req.auth, input);
+  sendSuccess(res, session, {
+    status: 201,
+    message: "Checkout session created",
+  });
+}
+
+// Reads one callback field from form POST body or query string; values are
+// always treated as plain strings, never trusted for payment status.
+function readCallbackValue(req: Request, key: string): string {
+  const body = req.body as Record<string, unknown> | undefined;
+  const query = req.query as Record<string, unknown> | undefined;
+  const value = body?.[key] ?? query?.[key];
+  return typeof value === "string" ? value.trim() : "";
+}
+
+// Sends the donor's browser back to the funding page with a status flag the
+// frontend only uses for display/toasts; the ledger itself is already updated.
+function redirectToFunding(
+  res: Response,
+  status: "success" | "failed" | "canceled",
+  transactionId: string,
+): void {
+  const base = env.NEXT_PUBLIC_APP_BASE_URL.replace(/\/+$/, "");
+  const params = new URLSearchParams({ payment: status });
+  if (transactionId) params.set("tran_id", transactionId);
+  res.redirect(302, `${base}/funding?${params.toString()}`);
+}
+
+// GET/POST /payments/sslcommerz/success — verifies val_id server-to-server
+// before redirecting the browser to the funding page.
+export async function sslcommerzSuccessController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const transactionId = readCallbackValue(req, "tran_id");
+  const valId = readCallbackValue(req, "val_id");
+  const paid = await handleSslCommerzSuccess(transactionId, valId);
+  redirectToFunding(res, paid ? "success" : "failed", transactionId);
+}
+
+// GET/POST /payments/sslcommerz/fail — marks pending transaction failed only.
+export async function sslcommerzFailController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const transactionId = readCallbackValue(req, "tran_id");
+  try {
+    await markPaymentUnsuccessful(transactionId, "failed");
+  } catch (error) {
+    console.error("SSLCommerz fail callback error", error);
+  }
+  redirectToFunding(res, "failed", transactionId);
+}
+
+// GET/POST /payments/sslcommerz/cancel — marks pending transaction canceled.
+export async function sslcommerzCancelController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const transactionId = readCallbackValue(req, "tran_id");
+  try {
+    await markPaymentUnsuccessful(transactionId, "canceled");
+  } catch (error) {
+    console.error("SSLCommerz cancel callback error", error);
+  }
+  redirectToFunding(res, "canceled", transactionId);
+}
+
+// POST /payments/sslcommerz/ipn — server-to-server notification; always
+// answers plain "OK" so the gateway does not retry forever, while verification
+// and ledger writes stay idempotent.
+export async function sslcommerzIpnController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const transactionId = readCallbackValue(req, "tran_id");
+  const valId = readCallbackValue(req, "val_id");
+  const status = readCallbackValue(req, "status").toUpperCase();
+
+  if (status === "FAILED") {
+    try {
+      await markPaymentUnsuccessful(transactionId, "failed");
+    } catch (error) {
+      console.error("SSLCommerz IPN fail update error", error);
+    }
+  } else if (status === "CANCELLED" || status === "CANCELED") {
+    try {
+      await markPaymentUnsuccessful(transactionId, "canceled");
+    } catch (error) {
+      console.error("SSLCommerz IPN cancel update error", error);
+    }
+  } else if (valId) {
+    await handleSslCommerzSuccess(transactionId, valId);
+  }
+
+  res.status(200).type("text/plain").send("OK");
+}

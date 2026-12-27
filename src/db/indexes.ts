@@ -155,6 +155,10 @@ export async function ensureIndexes(): Promise<void> {
       unique: true,
     },
     { key: { status: 1, createdAt: -1 }, name: "status_recent" },
+    {
+      key: { status: 1, gateway: 1, createdAt: -1 },
+      name: "status_gateway_recent",
+    },
   ]);
 
   // Append-only audit history is read newest first by actor/target/action.

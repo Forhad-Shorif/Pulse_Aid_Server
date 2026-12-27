@@ -62,6 +62,10 @@ export function createApp() {
 
   app.use(express.json({ limit: "1mb" }));
 
+  // SSLCommerz success/fail/cancel/IPN callbacks arrive as classic HTML form
+  // posts, so only URL-encoded fields are accepted with a small body cap.
+  app.use(express.urlencoded({ extended: false, limit: "100kb" }));
+
   // Friendly landing response for the deployed backend URL. This keeps the root
   // useful for humans while all real endpoints continue to live under `/api/v1`.
   app.get("/", (_req, res) => {
