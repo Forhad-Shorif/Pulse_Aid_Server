@@ -1,16 +1,21 @@
 import type { Request, Response } from "express";
 
 import { env } from "../../config/env.js";
+import { AppError } from "../../lib/errors/app-error.js";
 import { sendSuccess } from "../../lib/http/response.js";
 import {
+  cancelStripePayment,
+  constructStripeWebhookEvent,
   createFundingCheckout,
   handleSslCommerzSuccess,
+  handleStripeSuccess,
+  handleStripeWebhookEvent,
   markPaymentUnsuccessful,
 } from "./payments.service.js";
 import { fundingCheckoutSchema } from "./payments.validation.js";
 
-// POST /api/v1/payments/checkout — starts a guest or signed-in SSLCommerz
-// checkout and returns the hosted payment page URL.
+// POST /api/v1/payments/checkout — starts a guest or signed-in hosted checkout
+// with the selected gateway (SSLCommerz or Stripe) and returns its page URL.
 export async function createCheckoutController(
   req: Request,
   res: Response,
@@ -113,4 +118,52 @@ export async function sslcommerzIpnController(
   }
 
   res.status(200).type("text/plain").send("OK");
+}
+
+// GET /payments/stripe/success — retrieves the Checkout Session from Stripe,
+// verifies it server-side, then redirects the browser to the funding page.
+export async function stripeSuccessController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const sessionId = readCallbackValue(req, "session_id");
+  const result = await handleStripeSuccess(sessionId);
+  redirectToFunding(res, result.paid ? "success" : "failed", result.transactionId);
+}
+
+// GET /payments/stripe/cancel — marks the pending transaction canceled only.
+export async function stripeCancelController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const sessionId = readCallbackValue(req, "session_id");
+  const transactionId = await cancelStripePayment(sessionId);
+  redirectToFunding(res, "canceled", transactionId);
+}
+
+// POST /payments/stripe/webhook — verifies the Stripe signature over the raw
+// body (mounted before express.json in app.ts), then updates the ledger
+// idempotently. Non-2xx responses let Stripe retry failed processing.
+export async function stripeWebhookController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const signature = req.headers["stripe-signature"];
+  const rawBody = req.body as unknown;
+
+  if (
+    !Buffer.isBuffer(rawBody) ||
+    typeof signature !== "string" ||
+    !signature
+  ) {
+    throw new AppError(
+      400,
+      "INVALID_WEBHOOK_SIGNATURE",
+      "Invalid Stripe webhook signature.",
+    );
+  }
+
+  const event = constructStripeWebhookEvent(rawBody, signature);
+  await handleStripeWebhookEvent(event);
+  res.status(200).json({ received: true });
 }

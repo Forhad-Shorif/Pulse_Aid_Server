@@ -8,6 +8,9 @@ import {
   sslcommerzFailController,
   sslcommerzIpnController,
   sslcommerzSuccessController,
+  stripeCancelController,
+  stripeSuccessController,
+  stripeWebhookController,
 } from "./payments.controller.js";
 
 export const paymentRoutes = Router();
@@ -33,3 +36,9 @@ paymentRoutes.all("/sslcommerz/success", sslcommerzSuccessController);
 paymentRoutes.all("/sslcommerz/fail", sslcommerzFailController);
 paymentRoutes.all("/sslcommerz/cancel", sslcommerzCancelController);
 paymentRoutes.all("/sslcommerz/ipn", sslcommerzIpnController);
+
+// Stripe redirects back via GET and notifies via signed POST webhook; success
+// re-fetches the session server-side and the webhook verifies raw-body signing.
+paymentRoutes.get("/stripe/success", stripeSuccessController);
+paymentRoutes.get("/stripe/cancel", stripeCancelController);
+paymentRoutes.post("/stripe/webhook", stripeWebhookController);

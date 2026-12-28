@@ -1,5 +1,9 @@
-import { env } from "../../config/env.js";
-import { AppError } from "../../lib/errors/app-error.js";
+import { env } from "../../../config/env.js";
+import { AppError } from "../../../lib/errors/app-error.js";
+import type {
+  ProviderCheckoutRequest,
+  ProviderCheckoutSession,
+} from "./types.js";
 
 // SSLCommerz endpoints mirror the official sslcommerz-nodejs README flow:
 // init session -> hosted checkout redirect -> server-side validator API.
@@ -11,11 +15,12 @@ type SslCommerzConfig = {
 };
 
 // Reads credentials lazily so missing payment env only affects checkout routes.
+// Each provider is independent; PAYMENT_PROVIDER no longer disables one gateway.
 export function getSslCommerzConfig(): SslCommerzConfig {
   const storeId = env.PAYMENT_STORE_ID?.trim();
   const storePassword = env.PAYMENT_STORE_PASSWORD?.trim();
 
-  if (env.PAYMENT_PROVIDER !== "sslcommerz" || !storeId || !storePassword) {
+  if (!storeId || !storePassword) {
     throw new AppError(
       503,
       "PAYMENT_NOT_CONFIGURED",
@@ -40,7 +45,7 @@ export type SslCommerzInitResponse = {
 
 // Creates a hosted checkout session via SSLCommerz's v4 init API using the
 // same multipart form fields as the official Node library README example.
-export async function initSslCommerzPayment(
+async function initSslCommerzPayment(
   payload: Record<string, string | number>,
 ): Promise<SslCommerzInitResponse> {
   const config = getSslCommerzConfig();
@@ -91,9 +96,60 @@ export async function initSslCommerzPayment(
   };
 }
 
+// Builds the backend callback URLs; env values override the local defaults so
+// production can point at its public backend domain.
+function resolveCallbackUrls() {
+  const base = env.BETTER_AUTH_URL.replace(/\/+$/, "");
+  const local = (step: string) =>
+    `${base}/api/v1/payments/sslcommerz/${step}`;
+
+  return {
+    successUrl: env.PAYMENT_SUCCESS_URL || local("success"),
+    failUrl: env.PAYMENT_FAIL_URL || local("fail"),
+    cancelUrl: env.PAYMENT_CANCEL_URL || local("cancel"),
+    ipnUrl: env.PAYMENT_IPN_URL || local("ipn"),
+  };
+}
+
+// Starts an SSLCommerz hosted checkout for a stored pending transaction.
+export async function startSslCommerzCheckout(
+  request: ProviderCheckoutRequest,
+): Promise<ProviderCheckoutSession> {
+  const callbacks = resolveCallbackUrls();
+  const donor = request.donor;
+  const session = await initSslCommerzPayment({
+    total_amount: request.amountPoisha / 100,
+    currency: "BDT",
+    tran_id: request.transactionId,
+    success_url: callbacks.successUrl,
+    fail_url: callbacks.failUrl,
+    cancel_url: callbacks.cancelUrl,
+    ipn_url: callbacks.ipnUrl,
+    cus_name: donor.name,
+    cus_email: donor.email,
+    // SSLCommerz requires a non-empty phone; guests may leave theirs blank.
+    cus_phone: donor.phone || "01700000000",
+    cus_add1: "Dhaka",
+    cus_add2: "Dhaka",
+    cus_city: "Dhaka",
+    cus_state: "Dhaka",
+    cus_postcode: "1000",
+    cus_country: "Bangladesh",
+    shipping_method: "NO",
+    product_name: "PulseAid Funding Contribution",
+    product_category: "Donation",
+    product_profile: "general",
+  });
+
+  return {
+    checkoutUrl: session.GatewayPageURL,
+    providerReference: session.sessionkey,
+  };
+}
+
 // Response fields needed from the v4 validator API; the raw payload is never
 // stored so card/bank metadata stays out of our database.
-export type SslCommerzValidationResult = {
+type SslCommerzValidationResult = {
   status?: string;
   tran_id?: string;
   amount?: string | number;
@@ -105,7 +161,7 @@ export type SslCommerzValidationResult = {
 
 // Asks SSLCommerz directly whether a payment is valid; any network/parse error
 // returns null so an unverified callback can never mark an order paid.
-export async function validateSslCommerzPayment(
+async function validateSslCommerzPayment(
   valId: string,
 ): Promise<SslCommerzValidationResult | null> {
   const config = getSslCommerzConfig();
@@ -128,4 +184,40 @@ export async function validateSslCommerzPayment(
   } catch {
     return null;
   }
+}
+
+// Server-to-server verification: checks that tran_id, amount, currency and
+// store all match our stored transaction before returning a provider reference.
+export async function verifySslCommerzPayment(
+  valId: string,
+  expected: {
+    transactionId: string;
+    amountPoisha: number;
+    currency: string;
+  },
+): Promise<{ providerReference: string } | null> {
+  const config = getSslCommerzConfig();
+  const validation = await validateSslCommerzPayment(valId);
+  if (!validation) return null;
+
+  const validStatus =
+    validation.status === "VALID" || validation.status === "VALIDATED";
+  const transactionMatches = validation.tran_id === expected.transactionId;
+  const amountMatches =
+    Math.round(Number(validation.amount) * 100) === expected.amountPoisha;
+  const currencyMatches = validation.currency === expected.currency;
+  const storeMatches =
+    !validation.store_id || validation.store_id === config.storeId;
+
+  if (
+    !validStatus ||
+    !transactionMatches ||
+    !amountMatches ||
+    !currencyMatches ||
+    !storeMatches
+  ) {
+    return null;
+  }
+
+  return { providerReference: validation.bank_tran_id || valId };
 }

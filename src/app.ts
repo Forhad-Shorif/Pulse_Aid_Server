@@ -60,6 +60,24 @@ export function createApp() {
     return authHandler(req, res);
   });
 
+  // Stripe signs the raw webhook payload, so capture it as a Buffer before the
+  // global JSON parser runs; the route itself is handled by payments.routes.
+  const stripeWebhookRawBody = express.raw({
+    type: "application/json",
+    limit: "100kb",
+  });
+  app.use((req, res, next) => {
+    const path = req.originalUrl.split("?")[0] ?? "";
+    if (
+      req.method === "POST" &&
+      path === "/api/v1/payments/stripe/webhook"
+    ) {
+      stripeWebhookRawBody(req, res, next);
+      return;
+    }
+    next();
+  });
+
   app.use(express.json({ limit: "1mb" }));
 
   // SSLCommerz success/fail/cancel/IPN callbacks arrive as classic HTML form

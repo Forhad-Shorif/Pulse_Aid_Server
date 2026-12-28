@@ -54,6 +54,9 @@ const envSchema = z
         .transform((value) => value === "true")
         .default(false),
     ),
+    // Stripe stays optional so SSLCommerz keeps working when Stripe is unset.
+    STRIPE_SECRET_KEY: blankToUndefined(z.string().optional()),
+    STRIPE_WEBHOOK_SECRET: blankToUndefined(z.string().optional()),
 
     BETTER_AUTH_SECRET: blankToUndefined(z.string().optional()),
     BETTER_AUTH_URL: blankToUndefined(

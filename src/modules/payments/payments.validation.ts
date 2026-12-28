@@ -43,14 +43,16 @@ const optionalImageSchema = z
     "Image URL is invalid.",
   );
 
-// Checkout body: amount is validated here, and guest details are only required
-// when the request has no signed-in session (enforced in the service).
+// Checkout body: gateway selects the provider (SSLCommerz remains the default
+// for older clients), and guest details are only required when there is no
+// signed-in session (enforced in the service).
 export const fundingCheckoutSchema = z.object({
   amount: z.coerce
     .number()
     .int("Enter a whole amount.")
     .min(100, "The minimum contribution is ৳100.")
     .max(1_000_000, "The maximum contribution is ৳10,00,000."),
+  gateway: z.enum(["sslcommerz", "stripe"]).default("sslcommerz"),
   guest: z
     .object({
       name: z
