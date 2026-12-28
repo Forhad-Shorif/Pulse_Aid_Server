@@ -1,5 +1,6 @@
 import { ObjectId, type Filter } from "mongodb";
 
+import { getDb } from "../../db/client.js";
 import {
   messageThreads,
   messages,
@@ -18,6 +19,7 @@ import {
 } from "../../lib/users.js";
 import type { AuthContext } from "../../types/auth.js";
 import type {
+  CreateAdminVolunteerThreadInput,
   CreateThreadInput,
   ListThreadsQuery,
   SendMessageInput,
@@ -387,6 +389,102 @@ export async function createThread(
   return toThreadResponse(
     thread,
     [message],
+    identities,
+    context.userId,
+    context.role,
+  );
+}
+
+// Admin-started direct message to one active volunteer. Reuses the existing
+// open admin-volunteer thread when present so one counterpart keeps one chat.
+export async function createAdminVolunteerThread(
+  context: AuthContext,
+  input: CreateAdminVolunteerThreadInput,
+): Promise<ThreadResponse> {
+  if (context.role !== "admin") {
+    throw new AppError(
+      403,
+      "FORBIDDEN",
+      "Only admins can start a conversation with a volunteer.",
+    );
+  }
+
+  const volunteer = await getDb()
+    .collection("user")
+    .findOne(
+      {
+        _id: new ObjectId(input.volunteerId),
+        role: "volunteers",
+        status: "active",
+      },
+      { projection: { _id: 1 } },
+    );
+  if (!volunteer) {
+    throw new AppError(
+      404,
+      "VOLUNTEER_NOT_FOUND",
+      "This volunteer is no longer available.",
+    );
+  }
+
+  const now = new Date();
+  const existing = await messageThreads().findOne(
+    {
+      participantIds: { $all: [context.userId, input.volunteerId] },
+      category: "admin_support",
+      status: "open",
+      deletedAt: null,
+    },
+    { sort: { lastMessageAt: -1 } },
+  );
+
+  const message: Message = {
+    _id: new ObjectId(),
+    threadId: existing?._id ?? new ObjectId(),
+    senderUserId: context.userId,
+    body: input.message,
+    readBy: [{ userId: context.userId, readAt: now }],
+    createdAt: now,
+    deletedAt: null,
+    deletedByUserId: null,
+  };
+
+  let thread: MessageThread;
+  if (existing) {
+    thread = { ...existing, lastMessageAt: now, updatedAt: now };
+    await messageThreads().updateOne(
+      { _id: existing._id },
+      { $set: { lastMessageAt: now, updatedAt: now } },
+    );
+  } else {
+    thread = {
+      _id: message.threadId,
+      participantIds: [context.userId, input.volunteerId],
+      subject: input.subject,
+      category: "admin_support",
+      relatedResource: null,
+      status: "open",
+      lastMessageAt: now,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+      deletedByUserId: null,
+    };
+    await messageThreads().insertOne(thread);
+  }
+  await messages().insertOne(message);
+
+  const messagesByThread = await loadThreadMessages([thread._id]);
+  const threadMessages = messagesByThread.get(thread._id.toHexString()) ?? [];
+  const identities = await loadUserIdentities([
+    ...new Set([
+      ...thread.participantIds,
+      ...threadMessages.map((entry) => entry.senderUserId),
+    ]),
+  ]);
+  return toThreadResponse(
+    thread,
+    threadMessages,
     identities,
     context.userId,
     context.role,

@@ -6,6 +6,7 @@ import {
 } from "../announcements/announcements.controller.js";
 import { updateAdminCampStatusController } from "../blood-camps/blood-camps.controller.js";
 import {
+  createAdminVolunteerThreadController,
   listAdminThreadsController,
 } from "../messages/messages.controller.js";
 import {
@@ -59,7 +60,8 @@ adminRoutes.patch(
 adminRoutes.get("/reviews", listModerationReviewsController);
 adminRoutes.patch("/reviews/:id/status", moderateReviewController);
 
-// Admin-directed inbox, safe payment operations and audit history reads.
+// Admin-directed inbox, admin-started volunteer chats and operations.
 adminRoutes.get("/messages", listAdminThreadsController);
+adminRoutes.post("/messages/threads", createAdminVolunteerThreadController);
 adminRoutes.get("/payments", listAdminPaymentsController);
 adminRoutes.get("/audit-logs", listAdminAuditLogsController);

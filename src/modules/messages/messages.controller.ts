@@ -4,6 +4,7 @@ import { sendSuccess } from "../../lib/http/response.js";
 import { getAuth } from "../../middleware/authenticate.js";
 import {
   closeThread,
+  createAdminVolunteerThread,
   createThread,
   deleteMessage,
   deleteThread,
@@ -14,6 +15,7 @@ import {
   sendMessage,
 } from "./messages.service.js";
 import {
+  createAdminVolunteerThreadSchema,
   createThreadSchema,
   listThreadsQuerySchema,
   messageIdSchema,
@@ -112,6 +114,19 @@ export async function deleteThreadController(
   const threadId = threadIdSchema.parse(req.params.id);
   const result = await deleteThread(getAuth(req), threadId);
   sendSuccess(res, result, { message: "Conversation deleted" });
+}
+
+// POST /api/v1/admin/messages/threads — admin starts a volunteer conversation.
+export async function createAdminVolunteerThreadController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const input = createAdminVolunteerThreadSchema.parse(req.body);
+  const thread = await createAdminVolunteerThread(getAuth(req), input);
+  sendSuccess(res, thread, {
+    status: 201,
+    message: "Message sent",
+  });
 }
 
 // GET /api/v1/admin/messages — admin-directed inbox threads only.
