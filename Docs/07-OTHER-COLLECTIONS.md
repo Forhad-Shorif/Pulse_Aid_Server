@@ -349,7 +349,7 @@ Backend implementation-এর source of truth: `01-CHATBOT-ARCHITECTURE.md` থ�
 | Collection | Purpose | Key rules |
 |---|---|---|
 | `contactMessages` | Home-page contact form queue | Public `POST /contact-messages` (rate limited 5/10min); volunteer/admin list/review/soft delete; `status: new/reviewed`, `deletedAt/deletedByUserId` |
-| `reviews` | Moderated community reviews | Public `POST /reviews` (pending, rate limited); public `GET /reviews` returns approved only; admin moderation via `/admin/reviews` with audit log |
+| `reviews` | Moderated community reviews | Public `POST /reviews` (pending, rate limited); public `GET /reviews?page=&limit=&role=` returns paginated approved only with `totalPages`/`averageRating` meta; volunteer/admin moderation via `GET /reviews/queue` + `PATCH /reviews/:id/status` (admin `/admin/reviews` routes preserved) with audit log |
 | `Camp_Interests` | Donor interest in published camps | Unique `(campId, donorUserId)`; public list includes count + viewer flag; donor `POST/DELETE /blood-camps/:id/interest` idempotent |
 | `Message_Threads` / `Message` | Conversation + messages | Optional `deletedAt/deletedByUserId`; own-message sender-only delete; thread delete soft-deletes thread + messages; DTO `canDelete` computed server-side |
 

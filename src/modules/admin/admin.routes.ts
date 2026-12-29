@@ -56,7 +56,7 @@ adminRoutes.patch(
   updateAdminAnnouncementStatusController,
 );
 
-// Community review moderation stays backend/API-only (no new admin UI page).
+// Admin review moderation remains supported alongside the volunteer queue UI.
 adminRoutes.get("/reviews", listModerationReviewsController);
 adminRoutes.patch("/reviews/:id/status", moderateReviewController);
 

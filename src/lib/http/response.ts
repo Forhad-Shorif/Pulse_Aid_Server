@@ -4,6 +4,8 @@ export type ApiMeta = {
   page?: number;
   limit?: number;
   total?: number;
+  totalPages?: number;
+  averageRating?: number | null;
   nextCursor?: string | null;
 };
 

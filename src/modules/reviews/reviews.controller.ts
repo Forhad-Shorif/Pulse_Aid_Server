@@ -10,21 +10,23 @@ import {
 } from "./reviews.service.js";
 import {
   createReviewSchema,
+  listApprovedReviewsQuerySchema,
   listModerationReviewsQuerySchema,
   moderateReviewSchema,
   reviewIdSchema,
 } from "./reviews.validation.js";
 
-// GET /api/v1/reviews — public approved community reviews only.
+// GET /api/v1/reviews — public paginated approved community reviews only.
 export async function listApprovedReviewsController(
-  _req: Request,
+  req: Request,
   res: Response,
 ): Promise<void> {
-  const items = await listApprovedReviews();
-  sendSuccess(res, items, { message: "Community reviews loaded" });
+  const query = listApprovedReviewsQuerySchema.parse(req.query);
+  const { items, meta } = await listApprovedReviews(query);
+  sendSuccess(res, items, { message: "Community reviews loaded", meta });
 }
 
-// POST /api/v1/reviews — public review submission for admin moderation.
+// POST /api/v1/reviews — public review submission for moderation.
 export async function createReviewController(
   req: Request,
   res: Response,
@@ -37,7 +39,7 @@ export async function createReviewController(
   });
 }
 
-// GET /api/v1/admin/reviews — admin-only moderation queue.
+// GET /api/v1/reviews/queue and /admin/reviews — moderation queue.
 export async function listModerationReviewsController(
   req: Request,
   res: Response,
@@ -47,7 +49,7 @@ export async function listModerationReviewsController(
   sendSuccess(res, items, { message: "Reviews loaded", meta });
 }
 
-// PATCH /api/v1/admin/reviews/:id/status — admin approve/reject decision.
+// PATCH /api/v1/reviews/:id/status and /admin/reviews/:id/status — decision.
 export async function moderateReviewController(
   req: Request,
   res: Response,

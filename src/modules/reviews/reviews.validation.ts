@@ -35,7 +35,13 @@ export const createReviewSchema = z.object({
     .max(2000, "Keep your review within 2000 characters."),
 });
 
-// Admin moderation queue: pagination plus optional status filter.
+// Public approved reviews: newest-first pagination plus optional role filter.
+export const listApprovedReviewsQuerySchema = z.object({
+  ...paginationQueryFields(20),
+  role: optionalQueryEnum(REVIEW_ROLES),
+});
+
+// Volunteer/admin moderation queue: pagination plus optional status filter.
 export const listModerationReviewsQuerySchema = z.object({
   ...paginationQueryFields(20),
   status: optionalQueryEnum(REVIEW_STATUSES),
@@ -50,6 +56,9 @@ export const moderateReviewSchema = z.object({
 export const reviewIdSchema = objectIdSchema("Invalid review id");
 
 export type CreateReviewInput = z.infer<typeof createReviewSchema>;
+export type ListApprovedReviewsQuery = z.infer<
+  typeof listApprovedReviewsQuerySchema
+>;
 export type ListModerationReviewsQuery = z.infer<
   typeof listModerationReviewsQuerySchema
 >;

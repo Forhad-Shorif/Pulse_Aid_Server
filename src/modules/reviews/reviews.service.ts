@@ -14,11 +14,12 @@ import type { ApiMeta } from "../../lib/http/response.js";
 import type { AuthContext } from "../../types/auth.js";
 import type {
   CreateReviewInput,
+  ListApprovedReviewsQuery,
   ListModerationReviewsQuery,
   ModerateReviewInput,
 } from "./reviews.validation.js";
 
-// Safe review shape shared by the public home list and admin moderation queue.
+// Safe review shape shared by public review pages and volunteer/admin moderation.
 export type ReviewResponse = {
   id: string;
   name: string;
@@ -53,7 +54,7 @@ function toReviewResponse(doc: Review): ReviewResponse {
   };
 }
 
-// Creates a pending review; public visibility waits for admin approval.
+// Creates a pending review; public visibility waits for moderation approval.
 export async function createReview(
   input: CreateReviewInput,
 ): Promise<ReviewResponse> {
@@ -76,20 +77,47 @@ export async function createReview(
   return toReviewResponse(doc);
 }
 
-// What: returns approved reviews for the public home page.
-// Why: only admin-approved stories may appear as public social proof.
-// How: filters approved status and returns newest-first safe DTOs.
-export async function listApprovedReviews(): Promise<ReviewResponse[]> {
-  const docs = await reviews()
-    .find({ status: "approved" })
-    .sort({ createdAt: -1, _id: -1 })
-    .limit(100)
-    .toArray();
-  return docs.map(toReviewResponse);
+// What: returns paginated approved reviews for the home and /reviews pages.
+// Why: only moderated stories may appear publicly and pages need bounded pages.
+// How: filters approved status plus optional role, sorts newest-first, and adds
+// page count and average rating metadata for honest public summaries.
+export async function listApprovedReviews(
+  query: ListApprovedReviewsQuery,
+): Promise<{ items: ReviewResponse[]; meta: ApiMeta }> {
+  const filter: Filter<Review> = { status: "approved" };
+  if (query.role) filter.role = query.role;
+
+  const [{ docs, meta }, ratingStats] = await Promise.all([
+    findPage(
+      reviews(),
+      filter,
+      query,
+      { createdAt: -1, _id: -1 },
+    ),
+    reviews()
+      .aggregate<{ average: number }>([
+        { $match: { ...filter, rating: { $gt: 0 } } },
+        { $group: { _id: null, average: { $avg: "$rating" } } },
+      ])
+      .toArray(),
+  ]);
+
+  const total = meta.total ?? docs.length;
+  const average = ratingStats[0]?.average;
+
+  return {
+    items: docs.map(toReviewResponse),
+    meta: {
+      ...meta,
+      totalPages: Math.ceil(total / query.limit),
+      averageRating:
+        typeof average === "number" ? Number(average.toFixed(1)) : null,
+    },
+  };
 }
 
-// What: lists reviews for the admin-only moderation queue.
-// Why: admins need to see pending submissions before they can be published.
+// What: lists reviews for the volunteer/admin moderation queue.
+// Why: volunteers need to see pending submissions before they can be published.
 // How: applies optional status filter with newest-first pagination.
 export async function listModerationReviews(
   query: ListModerationReviewsQuery,
@@ -104,9 +132,13 @@ export async function listModerationReviews(
     { createdAt: -1, _id: -1 },
   );
 
+  const total = meta.total ?? docs.length;
   return {
     items: docs.map(toReviewResponse),
-    meta,
+    meta: {
+      ...meta,
+      totalPages: Math.ceil(total / query.limit),
+    },
   };
 }
 
