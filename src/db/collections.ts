@@ -340,6 +340,7 @@ export interface Review {
   rating: number;
   review: string;
   status: ReviewStatus;
+  likedBy: string[];
   moderatedByUserId: string | null;
   moderatedAt: Date | null;
   createdAt: Date;

@@ -6,10 +6,19 @@ import {
   REVIEW_STATUSES,
 } from "../../db/collections.js";
 import {
+  emptyToUndefined,
   objectIdSchema,
   optionalQueryEnum,
   paginationQueryFields,
 } from "../../lib/validation/common.js";
+
+// Browser visitor ids are random UUID-like tokens used only for guest likes.
+const visitorIdSchema = z
+  .string()
+  .trim()
+  .min(8, "Invalid visitor id.")
+  .max(64, "Invalid visitor id.")
+  .regex(/^[A-Za-z0-9_-]+$/, "Invalid visitor id.");
 
 // What: validates public review submissions before moderation.
 // Why: home-page reviews are public writes and must be bounded server-side.
@@ -39,6 +48,12 @@ export const createReviewSchema = z.object({
 export const listApprovedReviewsQuerySchema = z.object({
   ...paginationQueryFields(20),
   role: optionalQueryEnum(REVIEW_ROLES),
+  visitorId: z.preprocess(emptyToUndefined, visitorIdSchema.optional()),
+});
+
+// Public like toggle: signed-in users use auth; guests send their browser id.
+export const toggleReviewLikeSchema = z.object({
+  visitorId: visitorIdSchema.optional(),
 });
 
 // Volunteer/admin moderation queue: pagination plus optional status filter.

@@ -1,12 +1,17 @@
 import { Router } from "express";
 
-import { authenticate, requireRole } from "../../middleware/authenticate.js";
+import {
+  authenticate,
+  optionalAuthenticate,
+  requireRole,
+} from "../../middleware/authenticate.js";
 import { createPublicFormLimiter } from "../../middleware/rate-limit.js";
 import {
   createReviewController,
   listApprovedReviewsController,
   listModerationReviewsController,
   moderateReviewController,
+  toggleReviewLikeController,
 } from "./reviews.controller.js";
 
 export const reviewRoutes = Router();
@@ -16,9 +21,19 @@ const reviewLimiter = createPublicFormLimiter({
   windowMinutes: 10,
   maxRequests: 5,
 });
+const likeLimiter = createPublicFormLimiter({
+  windowMinutes: 10,
+  maxRequests: 60,
+});
 
-reviewRoutes.get("/", listApprovedReviewsController);
+reviewRoutes.get("/", optionalAuthenticate, listApprovedReviewsController);
 reviewRoutes.post("/", reviewLimiter, createReviewController);
+reviewRoutes.post(
+  "/:id/like",
+  optionalAuthenticate,
+  likeLimiter,
+  toggleReviewLikeController,
+);
 
 // Volunteers and admins share the moderation queue; service records audit logs.
 reviewRoutes.get(

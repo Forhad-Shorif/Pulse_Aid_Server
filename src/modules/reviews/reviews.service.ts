@@ -29,8 +29,16 @@ export type ReviewResponse = {
   rating: number;
   review: string;
   status: ReviewStatus;
+  likeCount: number;
+  liked: boolean;
   createdAt: string;
   updatedAt: string;
+};
+
+export type ReviewLikeResponse = {
+  reviewId: string;
+  liked: boolean;
+  likeCount: number;
 };
 
 // Shared 404 so missing reviews answer consistently.
@@ -38,8 +46,12 @@ function reviewNotFound(): AppError {
   return new AppError(404, "REVIEW_NOT_FOUND", "This review is no longer available.");
 }
 
-// Maps a stored review to the API DTO.
-function toReviewResponse(doc: Review): ReviewResponse {
+// Maps a stored review to the API DTO, exposing counts but never liker keys.
+function toReviewResponse(
+  doc: Review,
+  likerKey?: string | null,
+): ReviewResponse {
+  const likedBy = doc.likedBy ?? [];
   return {
     id: doc._id.toHexString(),
     name: doc.name,
@@ -49,6 +61,8 @@ function toReviewResponse(doc: Review): ReviewResponse {
     rating: doc.rating,
     review: doc.review,
     status: doc.status,
+    likeCount: likedBy.length,
+    liked: likerKey ? likedBy.includes(likerKey) : false,
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString(),
   };
@@ -68,6 +82,7 @@ export async function createReview(
     rating: input.rating,
     review: input.review,
     status: "pending",
+    likedBy: [],
     moderatedByUserId: null,
     moderatedAt: null,
     createdAt: now,
@@ -83,6 +98,7 @@ export async function createReview(
 // page count and average rating metadata for honest public summaries.
 export async function listApprovedReviews(
   query: ListApprovedReviewsQuery,
+  likerKey?: string | null,
 ): Promise<{ items: ReviewResponse[]; meta: ApiMeta }> {
   const filter: Filter<Review> = { status: "approved" };
   if (query.role) filter.role = query.role;
@@ -106,7 +122,7 @@ export async function listApprovedReviews(
   const average = ratingStats[0]?.average;
 
   return {
-    items: docs.map(toReviewResponse),
+    items: docs.map((doc) => toReviewResponse(doc, likerKey)),
     meta: {
       ...meta,
       totalPages: Math.ceil(total / query.limit),
@@ -134,7 +150,7 @@ export async function listModerationReviews(
 
   const total = meta.total ?? docs.length;
   return {
-    items: docs.map(toReviewResponse),
+    items: docs.map((doc) => toReviewResponse(doc)),
     meta: {
       ...meta,
       totalPages: Math.ceil(total / query.limit),
@@ -172,4 +188,36 @@ export async function moderateReview(
   });
 
   return toReviewResponse(updated);
+}
+
+// What: toggles one public review like for a signed-in user or browser visitor.
+// Why: counts must persist server-side and stay stable across refreshes.
+// How: atomically adds/removes the liker key and returns the fresh count/state.
+export async function toggleReviewLike(
+  reviewId: string,
+  likerKey: string,
+): Promise<ReviewLikeResponse> {
+  const existing = await reviews().findOne({
+    _id: new ObjectId(reviewId),
+    status: "approved",
+  });
+  if (!existing) throw reviewNotFound();
+
+  const liked = (existing.likedBy ?? []).includes(likerKey);
+  const update = liked
+    ? { $pull: { likedBy: likerKey } }
+    : { $addToSet: { likedBy: likerKey } };
+  const updated = await reviews().findOneAndUpdate(
+    { _id: existing._id, status: "approved" },
+    update,
+    { returnDocument: "after" },
+  );
+  if (!updated) throw reviewNotFound();
+
+  const likedBy = updated.likedBy ?? [];
+  return {
+    reviewId,
+    liked: likedBy.includes(likerKey),
+    likeCount: likedBy.length,
+  };
 }
