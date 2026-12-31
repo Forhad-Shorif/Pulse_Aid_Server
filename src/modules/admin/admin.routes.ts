@@ -10,6 +10,7 @@ import {
   listAdminThreadsController,
 } from "../messages/messages.controller.js";
 import {
+  deleteReviewController,
   listModerationReviewsController,
   moderateReviewController,
 } from "../reviews/reviews.controller.js";
@@ -59,6 +60,7 @@ adminRoutes.patch(
 // Admin review moderation remains supported alongside the volunteer queue UI.
 adminRoutes.get("/reviews", listModerationReviewsController);
 adminRoutes.patch("/reviews/:id/status", moderateReviewController);
+adminRoutes.delete("/reviews/:id", deleteReviewController);
 
 // Admin-directed inbox, admin-started volunteer chats and operations.
 adminRoutes.get("/messages", listAdminThreadsController);

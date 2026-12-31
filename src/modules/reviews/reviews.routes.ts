@@ -8,6 +8,7 @@ import {
 import { createPublicFormLimiter } from "../../middleware/rate-limit.js";
 import {
   createReviewController,
+  deleteReviewController,
   listApprovedReviewsController,
   listModerationReviewsController,
   moderateReviewController,
@@ -27,7 +28,18 @@ const likeLimiter = createPublicFormLimiter({
 });
 
 reviewRoutes.get("/", optionalAuthenticate, listApprovedReviewsController);
-reviewRoutes.post("/", reviewLimiter, createReviewController);
+reviewRoutes.post(
+  "/",
+  reviewLimiter,
+  optionalAuthenticate,
+  createReviewController,
+);
+reviewRoutes.delete(
+  "/:id",
+  authenticate,
+  requireRole(),
+  deleteReviewController,
+);
 reviewRoutes.post(
   "/:id/like",
   optionalAuthenticate,

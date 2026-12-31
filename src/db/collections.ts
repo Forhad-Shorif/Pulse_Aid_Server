@@ -340,6 +340,8 @@ export interface Review {
   rating: number;
   review: string;
   status: ReviewStatus;
+  // Signed-in author id for ownership; guest submissions and legacy rows keep null.
+  authorUserId: string | null;
   likedBy: string[];
   moderatedByUserId: string | null;
   moderatedAt: Date | null;

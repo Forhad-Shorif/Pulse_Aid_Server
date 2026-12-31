@@ -31,6 +31,8 @@ export type ReviewResponse = {
   status: ReviewStatus;
   likeCount: number;
   liked: boolean;
+  // Server-computed so the UI only renders delete for allowed callers.
+  canDelete: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -49,7 +51,7 @@ function reviewNotFound(): AppError {
 // Maps a stored review to the API DTO, exposing counts but never liker keys.
 function toReviewResponse(
   doc: Review,
-  likerKey?: string | null,
+  options: { likerKey?: string | null; canDelete?: boolean } = {},
 ): ReviewResponse {
   const likedBy = doc.likedBy ?? [];
   return {
@@ -62,15 +64,18 @@ function toReviewResponse(
     review: doc.review,
     status: doc.status,
     likeCount: likedBy.length,
-    liked: likerKey ? likedBy.includes(likerKey) : false,
+    liked: options.likerKey ? likedBy.includes(options.likerKey) : false,
+    canDelete: options.canDelete === true,
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString(),
   };
 }
 
 // Creates a pending review; public visibility waits for moderation approval.
+// Signed-in authors are remembered so they can delete their own review later.
 export async function createReview(
   input: CreateReviewInput,
+  authorUserId: string | null = null,
 ): Promise<ReviewResponse> {
   const now = new Date();
   const doc: Review = {
@@ -82,6 +87,7 @@ export async function createReview(
     rating: input.rating,
     review: input.review,
     status: "pending",
+    authorUserId,
     likedBy: [],
     moderatedByUserId: null,
     moderatedAt: null,
@@ -89,7 +95,7 @@ export async function createReview(
     updatedAt: now,
   };
   await reviews().insertOne(doc);
-  return toReviewResponse(doc);
+  return toReviewResponse(doc, { canDelete: Boolean(authorUserId) });
 }
 
 // What: returns paginated approved reviews for the home and /reviews pages.
@@ -99,6 +105,7 @@ export async function createReview(
 export async function listApprovedReviews(
   query: ListApprovedReviewsQuery,
   likerKey?: string | null,
+  viewerUserId?: string | null,
 ): Promise<{ items: ReviewResponse[]; meta: ApiMeta }> {
   const filter: Filter<Review> = { status: "approved" };
   if (query.role) filter.role = query.role;
@@ -122,7 +129,17 @@ export async function listApprovedReviews(
   const average = ratingStats[0]?.average;
 
   return {
-    items: docs.map((doc) => toReviewResponse(doc, likerKey)),
+    items: docs.map((doc) =>
+      toReviewResponse(doc, {
+        likerKey,
+        // Public pages only show delete to the review's own author.
+        canDelete: Boolean(
+          viewerUserId &&
+            doc.authorUserId &&
+            doc.authorUserId === viewerUserId,
+        ),
+      }),
+    ),
     meta: {
       ...meta,
       totalPages: Math.ceil(total / query.limit),
@@ -150,7 +167,8 @@ export async function listModerationReviews(
 
   const total = meta.total ?? docs.length;
   return {
-    items: docs.map((doc) => toReviewResponse(doc)),
+    // Queue access is already staff-only, so every row is deletable there.
+    items: docs.map((doc) => toReviewResponse(doc, { canDelete: true })),
     meta: {
       ...meta,
       totalPages: Math.ceil(total / query.limit),
@@ -187,7 +205,45 @@ export async function moderateReview(
     metadata: { status: input.status },
   });
 
-  return toReviewResponse(updated);
+  return toReviewResponse(updated, { canDelete: true });
+}
+
+// What: permanently deletes a review for its author or staff moderation.
+// Why: authors may remove their own story and volunteers/admins can remove
+// abusive or unwanted entries from the queue.
+// How: loads the row, allows owner or volunteer/admin roles, deletes it, and
+// records an audit entry with whether it was a staff action.
+export async function deleteReview(
+  context: AuthContext,
+  reviewId: string,
+): Promise<{ id: string }> {
+  const existing = await reviews().findOne({ _id: new ObjectId(reviewId) });
+  if (!existing) throw reviewNotFound();
+
+  const isStaff = context.role === "volunteers" || context.role === "admin";
+  const isOwner =
+    Boolean(existing.authorUserId) &&
+    existing.authorUserId === context.userId;
+  if (!isStaff && !isOwner) {
+    throw new AppError(403, "FORBIDDEN", "You can only delete your own review.");
+  }
+
+  const result = await reviews().deleteOne({ _id: existing._id });
+  if (result.deletedCount === 0) throw reviewNotFound();
+
+  await recordAuditLog({
+    actorUserId: context.userId,
+    action: "review.delete",
+    targetType: "review",
+    targetId: reviewId,
+    metadata: {
+      byStaff: isStaff,
+      byOwner: isOwner,
+      status: existing.status,
+    },
+  });
+
+  return { id: reviewId };
 }
 
 // What: toggles one public review like for a signed-in user or browser visitor.

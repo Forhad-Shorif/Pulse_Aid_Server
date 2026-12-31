@@ -126,6 +126,7 @@ export async function ensureIndexes(): Promise<void> {
   await reviews().createIndexes([
     { key: { status: 1, createdAt: -1 }, name: "status_recent" },
     { key: { createdAt: -1, _id: -1 }, name: "created_recent" },
+    { key: { authorUserId: 1, createdAt: -1 }, name: "author_recent" },
   ]);
 
   // Reports: own history, moderation queue, and assigned volunteer scope.

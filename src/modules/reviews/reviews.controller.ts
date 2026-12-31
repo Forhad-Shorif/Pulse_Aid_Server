@@ -5,6 +5,7 @@ import { sendSuccess } from "../../lib/http/response.js";
 import { getAuth } from "../../middleware/authenticate.js";
 import {
   createReview,
+  deleteReview,
   listApprovedReviews,
   listModerationReviews,
   moderateReview,
@@ -32,7 +33,11 @@ export async function listApprovedReviewsController(
 ): Promise<void> {
   const query = listApprovedReviewsQuerySchema.parse(req.query);
   const likerKey = resolveLikerKey(req, query.visitorId);
-  const { items, meta } = await listApprovedReviews(query, likerKey);
+  const { items, meta } = await listApprovedReviews(
+    query,
+    likerKey,
+    req.auth?.userId ?? null,
+  );
   sendSuccess(res, items, { message: "Community reviews loaded", meta });
 }
 
@@ -58,16 +63,29 @@ export async function toggleReviewLikeController(
 }
 
 // POST /api/v1/reviews — public review submission for moderation.
+// Active signed-in authors are linked to the review for owner deletion.
 export async function createReviewController(
   req: Request,
   res: Response,
 ): Promise<void> {
   const input = createReviewSchema.parse(req.body);
-  const created = await createReview(input);
+  const authorUserId =
+    req.auth?.status === "active" ? req.auth.userId : null;
+  const created = await createReview(input, authorUserId);
   sendSuccess(res, created, {
     status: 201,
     message: "Review submitted for moderation",
   });
+}
+
+// DELETE /api/v1/reviews/:id — author deletes own review; staff from queue.
+export async function deleteReviewController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const reviewId = reviewIdSchema.parse(req.params.id);
+  const deleted = await deleteReview(getAuth(req), reviewId);
+  sendSuccess(res, deleted, { message: "Review deleted" });
 }
 
 // GET /api/v1/reviews/queue and /admin/reviews — moderation queue.
